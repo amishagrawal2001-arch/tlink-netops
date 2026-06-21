@@ -732,6 +732,7 @@ export class TopologyService {
             updatedAt: now,
             // Propagate routing hints from template
             underlayProtocol: tpl.underlayProtocol,
+            ibgpScope: tpl.ibgpScope,
             overlayEnabled: tpl.overlayEnabled,
             vniBase: tpl.vniBase,
             irbEnabled: tpl.irbEnabled,
@@ -739,6 +740,7 @@ export class TopologyService {
             irbMode: tpl.irbMode,
             oismEnabled: tpl.oismEnabled,
             macVrfEnabled: tpl.macVrfEnabled,
+            macVrfServiceType: tpl.macVrfServiceType,
             telemetryEnabled: tpl.telemetryEnabled,
             // R2: fabric-wide staging defaults + annotations from template.
             // Deep-copied so user edits don't mutate the template object.
@@ -2116,8 +2118,10 @@ export class TopologyService {
         const topo = this.topology
         const links = topo.links
 
-        // Propagate overlay flag from service profile to topology
-        // Propagate overlay and IRB flags from service profile to topology
+        // Propagate routing/EVPN flags from service profile to topology so
+        // the emitter and overlay-neighbor logic see them. Each field is
+        // applied only when the profile explicitly declares it — undeclared
+        // fields preserve whatever the operator set elsewhere.
         if (profile.overlayEnabled != null) {
             topo.overlayEnabled = profile.overlayEnabled
         }
@@ -2126,6 +2130,18 @@ export class TopologyService {
         }
         if (profile.irbMode) {
             topo.irbMode = profile.irbMode
+        }
+        if (profile.macVrfEnabled != null) {
+            topo.macVrfEnabled = profile.macVrfEnabled
+        }
+        if (profile.macVrfServiceType) {
+            topo.macVrfServiceType = profile.macVrfServiceType
+        }
+        if (profile.oismEnabled != null) {
+            topo.oismEnabled = profile.oismEnabled
+        }
+        if (profile.ibgpScope) {
+            topo.ibgpScope = profile.ibgpScope
         }
 
         // Role tier map for determining uplink/downlink direction

@@ -378,37 +378,34 @@ export class TopologyBuilderComponent {
 
         this.selectedVlanTemplate = profile.vlanTemplateId
 
-        // Auto-set sensible defaults from the profile so the operator doesn't
-        // need to fill in fields the profile already implies. Anything the user
-        // explicitly changed before picking a profile is overwritten — picking
-        // a profile is an opinionated "give me a working fabric" gesture.
+        // Auto-set wizard state from the profile. Each branch only fires when
+        // the profile explicitly declares a value — undeclared fields preserve
+        // the operator's current pick. Picking a profile is opinionated; we
+        // overwrite to give a working baseline that's still tweakable.
         if (profile.overlayEnabled) {
             this.overlayEnabled = true
-            // Canonical dual-AS EVPN-VXLAN: eBGP underlay + iBGP-fullmesh overlay
-            // peering directly between leaves over loopbacks. Single shared
-            // overlay AS (default 65000) via local-as on the OVERLAY group.
-            // The operator can override any of these in the form below.
+            // Canonical dual-AS EVPN-VXLAN: eBGP underlay + iBGP-fullmesh
+            // overlay. Underlay only nudged from 'none' so an operator who
+            // already picked OSPF/IS-IS (BGP-free underlay) keeps it.
             if (this.underlayProtocol === 'none') { this.underlayProtocol = 'ebgp' }
             this.overlayProtocol = 'ibgp-fullmesh'
-            this.ibgpScope = 'all'
             this.dualAsEnabled = true
             if (!this.overlayAsn) { this.overlayAsn = 65000 }
         }
         if (profile.irbEnabled) {
             this.irbMode = (profile.irbMode === 'asymmetric' ? 'asymmetric' : 'symmetric')
         } else if (profile.irbEnabled === false) {
-            // Profile explicitly says no IRB (rare) — honor it.
             this.irbMode = 'none'
         }
-
-        // Default to MAC-VRF for Juniper overlay deployments — the modern
-        // Junos EVPN-VXLAN config uses MAC-VRF instances, not the legacy
-        // default-switch EVI. Leave macVrfServiceType at 'vlan-aware'
-        // (canonical ERB/CRB) unless the operator picks otherwise.
-        if (profile.overlayEnabled && this.hasVendor('Juniper')) {
-            this.macVrfEnabled = true
-            if (!this.macVrfServiceType) { this.macVrfServiceType = 'vlan-aware' }
-        }
+        // The remaining fields (MAC-VRF, service-type, ibgpScope, OISM) are
+        // first-class on the ServiceProfile interface now. Read straight off
+        // the profile instead of hardcoding "always MAC-VRF for Juniper" —
+        // that hides which profiles really want it (ERB / CRB declare it)
+        // versus which want the legacy default-switch path (EVPN-VXLAN DC).
+        if (profile.macVrfEnabled != null) { this.macVrfEnabled = profile.macVrfEnabled }
+        if (profile.macVrfServiceType) { this.macVrfServiceType = profile.macVrfServiceType }
+        if (profile.oismEnabled != null) { this.oismEnabled = profile.oismEnabled }
+        if (profile.ibgpScope) { this.ibgpScope = profile.ibgpScope }
 
         this.cdr.markForCheck()
     }

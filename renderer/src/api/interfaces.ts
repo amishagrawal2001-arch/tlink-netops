@@ -1077,11 +1077,17 @@ export interface TopologyTemplate {
     links: TemplateLinkDef[]
     // Routing hints — propagated to Topology when loaded
     underlayProtocol?: 'ebgp' | 'ibgp-rr' | 'ibgp-fullmesh' | 'ospf' | 'ospfv3' | 'isis'
+    /** iBGP-fullmesh subset: 'all' | 'leaf-only'. Persisted on Topology so
+     *  the emitter's overlay-neighbor derivation picks the right pattern. */
+    ibgpScope?: 'all' | 'leaf-only'
     overlayEnabled?: boolean
     vniBase?: number
     irbEnabled?: boolean
     irbGatewayBase?: string
     macVrfEnabled?: boolean
+    /** Junos MAC-VRF service type: 'vlan-aware' (default) | 'vlan-based'
+     *  | 'vlan-bundle'. Only effective when macVrfEnabled + Juniper. */
+    macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'
     irbMode?: 'symmetric' | 'asymmetric'
     oismEnabled?: boolean
     telemetryEnabled?: boolean
@@ -17606,6 +17612,18 @@ export interface ServiceProfile {
     overlayEnabled?: boolean   // When true, enables EVPN-VXLAN overlay on the topology
     irbEnabled?: boolean       // When true, enables IRB gateways for inter-VLAN routing
     irbMode?: 'symmetric' | 'asymmetric'  // IRB routing mode
+    /** When true, generate modern Junos MAC-VRF instances instead of the
+     *  legacy default-switch EVI. Only effective for Juniper nodes; ignored
+     *  by other vendor emitters. Default canonical Junos EVPN. */
+    macVrfEnabled?: boolean
+    /** Junos MAC-VRF service type when macVrfEnabled is on. */
+    macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'
+    /** OISM (Optimized Inter-Subnet Multicast) — IGMP snooping, SMET routes,
+     *  assisted replication. */
+    oismEnabled?: boolean
+    /** iBGP-fullmesh mesh scope persisted to topology so the emitter's
+     *  overlay-neighbor derivation knows whether leaves peer directly. */
+    ibgpScope?: 'all' | 'leaf-only'
 }
 
 export const SERVICE_PROFILES: ServiceProfile[] = [
@@ -17637,6 +17655,9 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
         overlayEnabled: true,
         irbEnabled: true,
         irbMode: 'asymmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
+        ibgpScope: 'all',
         portRules: [
             { roles: ['spine', 'super-spine'],        scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['border-leaf'],                 scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
@@ -17654,6 +17675,9 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
         overlayEnabled: true,
         irbEnabled: true,
         irbMode: 'symmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
+        ibgpScope: 'all',
         portRules: [
             { roles: ['spine', 'super-spine'],        scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['leaf', 'border-leaf'],         scope: 'uplinks',       vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },

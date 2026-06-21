@@ -312,9 +312,11 @@ export class TemplatesComponent implements OnInit, OnDestroy {
                 mgmtIp: n.mgmtIp,
                 loopbackIp: n.loopbackIp,
                 loopbackIpv6: n.loopbackIpv6,
+                loopbackIpSecondary: (n as any).loopbackIpSecondary,
                 vlans: n.vlans ? n.vlans.map(v => ({ ...v })) : undefined,
                 ports: n.ports.map(p => ({ ...p })),
                 asn: n.asn,
+                overlayAsn: (n as any).overlayAsn,
                 role: n.role,
                 ospfArea: n.ospfArea,
                 isisLevel: n.isisLevel,
@@ -351,6 +353,7 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             nodes: nodeDefs,
             links: linkDefs,
             underlayProtocol: t.underlayProtocol,
+            ibgpScope: t.ibgpScope,
             overlayEnabled: t.overlayEnabled,
             vniBase: t.vniBase,
             irbEnabled: t.irbEnabled,
@@ -358,6 +361,7 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             irbMode: t.irbMode,
             oismEnabled: t.oismEnabled,
             macVrfEnabled: t.macVrfEnabled,
+            macVrfServiceType: t.macVrfServiceType,
             telemetryEnabled: t.telemetryEnabled,
             kind: hasVendor ? 'container' : 'design',
             createdAt: now,
@@ -370,6 +374,9 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             // interconnectNodes) and an inline interconnect{} object — a
             // shallow .map would share those references with the live topology.
             ...((t as any).vrfs?.length ? { vrfs: JSON.parse(JSON.stringify((t as any).vrfs)) } : {}),
+            // Policy statements + ESI-LAG bindings — same deep-clone reasons.
+            ...((t as any).policies?.length ? { policies: JSON.parse(JSON.stringify((t as any).policies)) } : {}),
+            ...((t as any).esiLags?.length ? { esiLags: JSON.parse(JSON.stringify((t as any).esiLags)) } : {}),
         }
     }
 
