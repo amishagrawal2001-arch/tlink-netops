@@ -1852,13 +1852,20 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.draft.desiredPortCount = count
 
         // No-op detection — if vendor/family/model/portSuffix/desiredPortCount all
-        // already match what's on the node AND ports exist, skip the destructive
-        // port-regeneration path (which would collapse channelized sub-ports back
-        // to base ports) and just refresh the visible startup config through the
-        // canonical regen. The button is mostly used as "refresh my config"; it
-        // should only rebuild ports when the user actually changed the model/family.
+        // already match what's on the node AND the existing port labels already
+        // match what we'd generate for the current vendor, this is a "refresh my
+        // config text" click. Route through the canonical regen so we don't
+        // destroy channelization or other state. Otherwise (e.g. vendor changed
+        // to Juniper but ports still have Cisco-style Fa labels) fall through
+        // to the destructive port-regeneration path so labels get rewritten.
+        const expectedFirstLabel = fixedLabels?.[0] ?? this._vendorLabelForIndex(
+            this.node.type as 'router' | 'switch', vendor, 0, portSuffix,
+        )
+        const firstLabelBase = (this.node.ports[0]?.label ?? '').split(':')[0]
+        const labelsLookCurrent = firstLabelBase === expectedFirstLabel
         const noPortChange = (
             this.node.ports.length > 0
+            && labelsLookCurrent
             && (this.node.vendor ?? '').trim() === vendor
             && (this.node.switchFamily ?? '') === (switchFamily || '')
             && (this.node.model ?? '') === (model || '')
