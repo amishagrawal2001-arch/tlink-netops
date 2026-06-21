@@ -304,12 +304,16 @@
                 label Gateway Base
                 input(type='text', [(ngModel)]='irbGatewayBase', placeholder='192.168')
                 .form-hint Gateway IP: {{ irbGatewayBase }}.&lt;vlanId&gt;.1/24
-              //- Juniper-specific: MAC-VRF instances + service-type picker
-              .form-row.form-check(*ngIf='irbMode !== "none" && hasVendor("Juniper")')
+              //- MAC-VRF — modern Junos EVPN-VXLAN. Visible whenever IRB is on,
+              //- regardless of vendor selection — operator can opt in even before
+              //- setting vendors on groups. The emitter ignores macVrfEnabled
+              //- for non-Juniper vendors, so this is a Juniper-only effect.
+              .form-row.form-check(*ngIf='irbMode !== "none"')
                 label
                   input(type='checkbox', [(ngModel)]='macVrfEnabled')
                   span  MAC-VRF instances (Juniper EVPN — modern config; uncheck for legacy default-switch)
-              .form-row(*ngIf='irbMode !== "none" && hasVendor("Juniper") && macVrfEnabled')
+              .form-hint(*ngIf='irbMode !== "none" && !hasVendor("Juniper")') Set vendor=Juniper on a node group in Step 1 to make MAC-VRF take effect — Junos-only feature.
+              .form-row(*ngIf='irbMode !== "none" && macVrfEnabled')
                 label MAC-VRF Service Type
                 select([(ngModel)]='macVrfServiceType')
                   option(value='vlan-aware') VLAN-Aware — one MAC-VRF for all tenant VLANs (recommended for ERB)

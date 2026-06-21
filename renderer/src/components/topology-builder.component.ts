@@ -593,9 +593,15 @@ export class TopologyBuilderComponent {
         this.cdr.markForCheck()
     }
 
-    /** Called when the operator toggles "Enable EVPN-VXLAN Overlay" off.
-     *  Resets overlay-only state so re-enabling doesn't show stale picks
-     *  from a previous overlay configuration. */
+    /** Called when the operator toggles "Enable EVPN-VXLAN Overlay".
+     *  • Off → reset overlay-only state so re-enabling doesn't show stale
+     *    picks from a previous configuration.
+     *  • On  → apply canonical EVPN-VXLAN defaults: ibgp-fullmesh overlay,
+     *    dual-AS, symmetric IRB, and MAC-VRF if any Juniper group is in
+     *    play. Picking a service profile would do this too, but operators
+     *    who skip the profile and manually enable overlay get the right
+     *    starting point instead of a half-configured legacy default-switch
+     *    config. Anything the operator changes after will stick. */
     onOverlayEnabledChange (): void {
         if (!this.overlayEnabled) {
             this.overlayProtocol = ''
@@ -604,6 +610,21 @@ export class TopologyBuilderComponent {
             this.irbMode = 'none'
             this.macVrfEnabled = false
             this.oismEnabled = false
+        } else {
+            if (this.underlayProtocol === 'none') { this.underlayProtocol = 'ebgp' }
+            if (!this.overlayProtocol) { this.overlayProtocol = 'ibgp-fullmesh' }
+            if (!this.ibgpScope) { this.ibgpScope = 'all' }
+            this.dualAsEnabled = true
+            if (!this.overlayAsn) { this.overlayAsn = 65000 }
+            if (this.irbMode === 'none') { this.irbMode = 'symmetric' }
+            // MAC-VRF is the modern Junos path. Default ON whenever the
+            // fabric has any Juniper group — the emitter ignores the flag
+            // for non-Juniper vendors so it's safe to leave on for mixed
+            // fabrics too.
+            if (this.hasVendor('Juniper')) {
+                this.macVrfEnabled = true
+                if (!this.macVrfServiceType) { this.macVrfServiceType = 'vlan-aware' }
+            }
         }
         this.cdr.markForCheck()
     }
