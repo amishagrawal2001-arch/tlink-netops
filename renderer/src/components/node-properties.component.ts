@@ -912,6 +912,8 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     applyLabel (): void {
         if (!this.nodeId || !this.draft.label?.trim()) { return }
         this.svc.updateNodeConfig(this.nodeId, { label: this.draft.label.trim() })
+        // Hostname flows into `set system host-name`, IS-IS NET, role inference, etc.
+        this.svc.regenerateConfigs()
     }
 
     applyDescription (): void {
@@ -954,6 +956,9 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         if (!this.nodeId) { return }
         const vendor = (this.draft.vendor ?? '').trim()
         this.svc.updateNodeConfig(this.nodeId, { vendor })
+        // Vendor switch picks an entirely different emitter; refresh config text.
+        // Port relabeling happens in onVendorChange → generateVendorPorts.
+        this.svc.regenerateConfigs()
     }
 
     private _sanitizeSwitchFamily (value: unknown): SwitchFamily | '' {
@@ -1214,6 +1219,11 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         const model = this._sanitizeModel(this.draft.model)
         this.draft.model = model
         this.svc.updateNodeConfig(this.nodeId, { model })
+        // Model is part of the config-header `# model <X>` and gates emitter
+        // behavior in some vendors. Dropdown path (onModelChange) calls
+        // generateVendorPorts which regens — this text-input path needs an
+        // explicit regen.
+        this.svc.regenerateConfigs()
     }
 
     onModelChange (modelRaw: string): void {
@@ -2151,18 +2161,25 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         if (!this.nodeId) { return }
         const mgmtIp = (this.draft.mgmtIp ?? '').trim()
         this.svc.updateNodeConfig(this.nodeId, { mgmtIp })
+        // mgmtIp appears in the `# management-ip` header comment.
+        this.svc.regenerateConfigs()
     }
 
     applyLoopbackIp (): void {
         if (!this.nodeId) { return }
         const loopbackIp = (this.draft.loopbackIp ?? '').trim()
         this.svc.updateNodeConfig(this.nodeId, { loopbackIp })
+        // Loopback drives router-id, lo0.0 inet, VTEP source, BGP local-address,
+        // and propagates to peer nodes' overlay/underlay neighbor lists.
+        this.svc.regenerateConfigs()
     }
 
     applyLoopbackIpv6 (): void {
         if (!this.nodeId) { return }
         const loopbackIpv6 = (this.draft.loopbackIpv6 ?? '').trim()
         this.svc.updateNodeConfig(this.nodeId, { loopbackIpv6 })
+        // IPv6 loopback emits `set interfaces lo0 unit 0 family inet6 address ...`.
+        this.svc.regenerateConfigs()
     }
 
     applySshUsername (): void {
