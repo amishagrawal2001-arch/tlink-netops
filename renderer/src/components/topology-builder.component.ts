@@ -131,7 +131,7 @@ export class TopologyBuilderComponent {
 
     // Telemetry
     telemetryEnabled = false
-    telCollectorIp = '0.0.0.0'
+    telCollectorIp = ''   // empty so the placeholder shows; 0.0.0.0 is bind-all, never a valid collector
     telCollectorPort = 50051
     telEncoding: 'gpb' | 'json' | 'json-ietf' = 'gpb'
     telSampleInterval = 30

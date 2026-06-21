@@ -38,6 +38,7 @@
       button.step-tab(
         type='button',
         [class.active]='step === 4',
+        [disabled]='!preview',
         (click)='goStep(4)'
       )
         span.step-num 4
@@ -246,10 +247,10 @@
               .form-row
                 label(*ngIf='underlayProtocol === "ebgp"') Spine ASN Start
                 label(*ngIf='underlayProtocol !== "ebgp"') Shared ASN
-                input(type='number', min='1', max='4294967295', [(ngModel)]='spineAsnStart')
+                input(type='number', min='1', max='4294967295', step='1', [(ngModel)]='spineAsnStart')
               .form-row(*ngIf='underlayProtocol === "ebgp"')
                 label Leaf ASN Start
-                input(type='number', min='1', max='4294967295', [(ngModel)]='leafAsnStart')
+                input(type='number', min='1', max='4294967295', step='1', [(ngModel)]='leafAsnStart')
             .form-row.form-check
               label
                 input(
@@ -287,7 +288,7 @@
               .form-hint(*ngIf='dualAsEnabled') Overlay BGP group emits `local-as &lt;overlayAsn&gt;` so EVPN peers see the shared AS while underlay keeps per-node ASNs.
               .form-row(*ngIf='dualAsEnabled')
                 label Overlay Shared ASN
-                input(type='number', min='1', max='4294967295', [(ngModel)]='overlayAsn')
+                input(type='number', min='1', max='4294967295', step='1', [(ngModel)]='overlayAsn')
 
             //- Advanced VXLAN overlay options — visible whenever overlay is on,
             //- regardless of underlay (eBGP / iBGP / OSPF / IS-IS all allowed).
