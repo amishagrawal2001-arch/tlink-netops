@@ -354,6 +354,7 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             nodes: nodeDefs,
             links: linkDefs,
             underlayProtocol: t.underlayProtocol,
+            overlayProtocol: (t as any).overlayProtocol,
             ibgpScope: t.ibgpScope,
             overlayEnabled: t.overlayEnabled,
             vniBase: t.vniBase,

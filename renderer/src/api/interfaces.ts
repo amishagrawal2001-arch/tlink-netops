@@ -363,7 +363,12 @@ export interface Topology {
 
     // Routing config generation hints (set by builder or template)
     underlayProtocol?: 'ebgp' | 'ibgp-rr' | 'ibgp-fullmesh' | 'ospf' | 'ospfv3' | 'isis'
-    /** For iBGP-fullmesh underlay: who participates in the mesh.
+    /** Explicit overlay BGP protocol — distinct from underlay so dual-AS
+     *  deployments (eBGP underlay + iBGP overlay) and BGP-free fabrics
+     *  (OSPF/IS-IS underlay + iBGP overlay) can express the overlay shape.
+     *  When unset, the emitter falls back to inferring from underlay. */
+    overlayProtocol?: 'ibgp-rr' | 'ibgp-fullmesh'
+    /** For iBGP-fullmesh underlay or overlay: who participates in the mesh.
      *  'all' (default) — every node (spine + leaf) peers with every other.
      *  'leaf-only'    — only leaves form the EVPN-signaling mesh, directly
      *                    over loopbacks via multihop BGP. Spines stay as
@@ -1077,6 +1082,9 @@ export interface TopologyTemplate {
     links: TemplateLinkDef[]
     // Routing hints — propagated to Topology when loaded
     underlayProtocol?: 'ebgp' | 'ibgp-rr' | 'ibgp-fullmesh' | 'ospf' | 'ospfv3' | 'isis'
+    /** Explicit overlay BGP protocol; lets templates declare dual-AS
+     *  (eBGP underlay + iBGP overlay) without inferring from underlay. */
+    overlayProtocol?: 'ibgp-rr' | 'ibgp-fullmesh'
     /** iBGP-fullmesh subset: 'all' | 'leaf-only'. Persisted on Topology so
      *  the emitter's overlay-neighbor derivation picks the right pattern. */
     ibgpScope?: 'all' | 'leaf-only'
@@ -17624,6 +17632,9 @@ export interface ServiceProfile {
     /** iBGP-fullmesh mesh scope persisted to topology so the emitter's
      *  overlay-neighbor derivation knows whether leaves peer directly. */
     ibgpScope?: 'all' | 'leaf-only'
+    /** Overlay BGP protocol — dual-AS profiles can declare RR vs fullmesh
+     *  for EVPN signaling independently of the underlay. */
+    overlayProtocol?: 'ibgp-rr' | 'ibgp-fullmesh'
 }
 
 export const SERVICE_PROFILES: ServiceProfile[] = [
@@ -17658,6 +17669,7 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
         macVrfEnabled: true,
         macVrfServiceType: 'vlan-aware',
         ibgpScope: 'all',
+        overlayProtocol: 'ibgp-fullmesh',
         portRules: [
             { roles: ['spine', 'super-spine'],        scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['border-leaf'],                 scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
@@ -17678,6 +17690,7 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
         macVrfEnabled: true,
         macVrfServiceType: 'vlan-aware',
         ibgpScope: 'all',
+        overlayProtocol: 'ibgp-fullmesh',
         portRules: [
             { roles: ['spine', 'super-spine'],        scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['leaf', 'border-leaf'],         scope: 'uplinks',       vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },

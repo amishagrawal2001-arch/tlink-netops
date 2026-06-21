@@ -732,6 +732,7 @@ export class TopologyService {
             updatedAt: now,
             // Propagate routing hints from template
             underlayProtocol: tpl.underlayProtocol,
+            overlayProtocol: (tpl as any).overlayProtocol,
             ibgpScope: tpl.ibgpScope,
             overlayEnabled: tpl.overlayEnabled,
             vniBase: tpl.vniBase,
@@ -1233,6 +1234,7 @@ export class TopologyService {
             // Store BGP/EVPN config hints for _regenerateConfigs()
             underlayProtocol: config.underlayProtocol && config.underlayProtocol !== 'none'
                 ? config.underlayProtocol : undefined,
+            overlayProtocol: config.overlayProtocol,
             overlayEnabled: config.overlayEnabled || undefined,
             vniBase: config.vniBase,
             // iBGP mesh scope: only relevant when overlay protocol is ibgp-fullmesh
@@ -2143,6 +2145,9 @@ export class TopologyService {
         if (profile.ibgpScope) {
             topo.ibgpScope = profile.ibgpScope
         }
+        if (profile.overlayProtocol) {
+            topo.overlayProtocol = profile.overlayProtocol
+        }
 
         // Role tier map for determining uplink/downlink direction
         const roleTier: Record<string, number> = {
@@ -2303,7 +2308,12 @@ export class TopologyService {
         // ── Pre-compute per-node BGP neighbor list from links ──
         const bgpNeighborMap = new Map<string, BgpNeighbor[]>()
 
-        const isIbgpRr = topo.underlayProtocol === 'ibgp-rr'
+        // RR mode is keyed off the OVERLAY protocol when set (dual-AS pattern),
+        // falling back to the underlay protocol for single-AS deployments where
+        // overlay = underlay. Operators who pick overlayProtocol='ibgp-rr' on
+        // top of an eBGP underlay get spine-as-RR for EVPN signaling.
+        const isIbgpRr = topo.overlayProtocol === 'ibgp-rr'
+            || (!topo.overlayProtocol && topo.underlayProtocol === 'ibgp-rr')
 
         for (const link of topo.links) {
             const srcNode = nodeMap.get(link.sourceNodeId)
