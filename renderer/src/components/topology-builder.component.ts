@@ -107,11 +107,19 @@ export class TopologyBuilderComponent {
     selectedServiceProfile = ''
 
     // BGP underlay / EVPN-VXLAN overlay
-    underlayProtocol: 'ebgp' | 'ibgp-rr' | 'none' = 'none'
+    underlayProtocol: 'ebgp' | 'ibgp-rr' | 'ibgp-fullmesh' | 'none' = 'none'
     overlayEnabled = false
     spineAsnStart = 65000
     leafAsnStart = 65100
     vniBase = 10000
+
+    // Overlay BGP — explicit overlay protocol (decoupled from underlay) for
+    // dual-AS EVPN-VXLAN deployments. When overlayProtocol is unset the
+    // emitter reuses the underlay BGP group; this is the single-AS case.
+    overlayProtocol: '' | 'ibgp-fullmesh' | 'ibgp-rr' = ''
+    ibgpScope: 'all' | 'leaf-only' = 'all'
+    dualAsEnabled = false
+    overlayAsn = 65000
 
     // Advanced overlay options
     irbMode: 'none' | 'symmetric' | 'asymmetric' = 'none'
@@ -365,9 +373,33 @@ export class TopologyBuilderComponent {
     onServiceProfileChange (): void {
         if (!this.selectedServiceProfile) { return }
         const profile = SERVICE_PROFILES.find(p => p.id === this.selectedServiceProfile)
-        if (profile) {
-            this.selectedVlanTemplate = profile.vlanTemplateId
+        if (!profile) { this.cdr.markForCheck(); return }
+
+        this.selectedVlanTemplate = profile.vlanTemplateId
+
+        // Auto-set sensible defaults from the profile so the operator doesn't
+        // need to fill in fields the profile already implies. Anything the user
+        // explicitly changed before picking a profile is overwritten — picking
+        // a profile is an opinionated "give me a working fabric" gesture.
+        if (profile.overlayEnabled) {
+            this.overlayEnabled = true
+            // Canonical dual-AS EVPN-VXLAN: eBGP underlay + iBGP-fullmesh overlay
+            // peering directly between leaves over loopbacks. Single shared
+            // overlay AS (default 65000) via local-as on the OVERLAY group.
+            // The operator can override any of these in the form below.
+            if (this.underlayProtocol === 'none') { this.underlayProtocol = 'ebgp' }
+            this.overlayProtocol = 'ibgp-fullmesh'
+            this.ibgpScope = 'all'
+            this.dualAsEnabled = true
+            if (!this.overlayAsn) { this.overlayAsn = 65000 }
         }
+        if (profile.irbEnabled) {
+            this.irbMode = (profile.irbMode === 'asymmetric' ? 'asymmetric' : 'symmetric')
+        } else if (profile.irbEnabled === false) {
+            // Profile explicitly says no IRB (rare) — honor it.
+            this.irbMode = 'none'
+        }
+
         this.cdr.markForCheck()
     }
 
@@ -450,6 +482,16 @@ export class TopologyBuilderComponent {
             spineAsnStart: this.underlayProtocol !== 'none' ? this.spineAsnStart : undefined,
             leafAsnStart: this.underlayProtocol !== 'none' ? this.leafAsnStart : undefined,
             vniBase: this.overlayEnabled ? this.vniBase : undefined,
+            // Overlay BGP — only emit when overlay is on AND user actually
+            // picked an overlay protocol. When unset, the emitter falls back
+            // to the underlay BGP group (single-AS deployments).
+            overlayProtocol: this.overlayEnabled && this.overlayProtocol
+                ? this.overlayProtocol as 'ibgp-fullmesh' | 'ibgp-rr'
+                : undefined,
+            ibgpScope: this.overlayEnabled && this.overlayProtocol === 'ibgp-fullmesh'
+                ? this.ibgpScope
+                : undefined,
+            overlayAsn: this.overlayEnabled && this.dualAsEnabled ? this.overlayAsn : undefined,
             // Advanced overlay
             irbEnabled: this.irbMode !== 'none' && this.overlayEnabled ? true : undefined,
             irbMode: this.irbMode !== 'none' && this.overlayEnabled ? this.irbMode as any : undefined,

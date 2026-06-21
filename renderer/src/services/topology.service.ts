@@ -1146,6 +1146,25 @@ export class TopologyService {
             }
         }
 
+        if (proto === 'ibgp-fullmesh') {
+            // iBGP fullmesh as the underlay: same ASN everywhere, no need
+            // for an IGP since every node has a BGP session to every other.
+            const sharedAsn = config.spineAsnStart ?? 65000
+            for (const node of allNodes) {
+                node.asn = sharedAsn
+            }
+        }
+
+        // Overlay BGP — dual-AS deployments need a per-node overlayAsn so the
+        // emitter adds `local-as <overlayAsn>` to the OVERLAY BGP group. The
+        // underlay ASNs (set above) stay intact; only the OVERLAY peer-AS
+        // changes via local-as.
+        if (config.overlayEnabled && config.overlayAsn) {
+            for (const node of allNodes) {
+                node.overlayAsn = config.overlayAsn
+            }
+        }
+
         if (proto === 'ospf' || proto === 'ospfv3') {
             // OSPF: spines in area 0, leaves in area 0 (single-area default)
             for (const node of allNodes) {
@@ -1207,6 +1226,10 @@ export class TopologyService {
                 ? config.underlayProtocol : undefined,
             overlayEnabled: config.overlayEnabled || undefined,
             vniBase: config.vniBase,
+            // iBGP mesh scope: only relevant when overlay protocol is ibgp-fullmesh
+            // OR underlay is ibgp-fullmesh. Persisted on topology so the emitter's
+            // overlay-neighbor derivation picks leaf-only vs full mesh correctly.
+            ibgpScope: config.ibgpScope,
             irbEnabled: config.irbEnabled,
             irbMode: config.irbMode,
             irbGatewayBase: config.irbGatewayBase,

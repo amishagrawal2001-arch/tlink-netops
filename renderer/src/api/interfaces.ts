@@ -660,6 +660,20 @@ export interface BuilderConfig {
     spineAsnStart?: number     // default 65000
     leafAsnStart?: number      // default 65100
     vniBase?: number           // default 10000; VNI = vniBase + vlanId
+    /** Which protocol drives EVPN signaling on the OVERLAY group. When
+     *  unset and overlay is on, the emitter reuses the underlay's BGP
+     *  group. Set explicitly for dual-AS deployments (eBGP underlay +
+     *  iBGP overlay) or to pick fullmesh vs RR for the overlay alone. */
+    overlayProtocol?: 'ibgp-fullmesh' | 'ibgp-rr'
+    /** Mesh scope for iBGP-fullmesh overlay. 'all' = every node peers
+     *  with every other; 'leaf-only' = leaves talk directly over
+     *  loopbacks, spines stay as pure IP transit. */
+    ibgpScope?: 'all' | 'leaf-only'
+    /** Shared overlay AS for dual-AS deployments. When set, every node
+     *  gets node.overlayAsn = this value, and the emitter adds
+     *  `local-as <overlayAsn>` to the OVERLAY BGP group. Leave undefined
+     *  for single-AS deployments where overlay reuses underlay AS. */
+    overlayAsn?: number
     // Advanced overlay options
     irbEnabled?: boolean
     irbMode?: 'symmetric' | 'asymmetric'

@@ -238,12 +238,14 @@
                 option(value='none') — None —
                 option(value='ebgp') eBGP Clos (unique ASN/node)
                 option(value='ibgp-rr') iBGP with Route Reflector
+                option(value='ibgp-fullmesh') iBGP full mesh (shared AS)
                 option(value='ospf') OSPF
                 option(value='ospfv3') OSPFv3 (IPv6)
                 option(value='isis') IS-IS
-            ng-container(*ngIf='underlayProtocol === "ebgp" || underlayProtocol === "ibgp-rr"')
+            ng-container(*ngIf='underlayProtocol === "ebgp" || underlayProtocol === "ibgp-rr" || underlayProtocol === "ibgp-fullmesh"')
               .form-row
-                label Spine ASN Start
+                label(*ngIf='underlayProtocol === "ebgp"') Spine ASN Start
+                label(*ngIf='underlayProtocol !== "ebgp"') Shared ASN
                 input(type='number', min='1', max='4294967295', [(ngModel)]='spineAsnStart')
               .form-row(*ngIf='underlayProtocol === "ebgp"')
                 label Leaf ASN Start
@@ -256,9 +258,34 @@
                   [disabled]='underlayProtocol === "none" || underlayProtocol === "ospf" || underlayProtocol === "ospfv3" || underlayProtocol === "isis"'
                 )
                 span  Enable EVPN-VXLAN Overlay
-            .form-row(*ngIf='overlayEnabled && (underlayProtocol === "ebgp" || underlayProtocol === "ibgp-rr")')
+            .form-row(*ngIf='overlayEnabled')
               label VNI Base
               input(type='number', min='1', max='16777215', [(ngModel)]='vniBase')
+
+            //- Overlay BGP — picks the protocol for EVPN signaling. When left
+            //- as "auto" the emitter reuses the underlay BGP group (single-AS).
+            //- Picking ibgp-fullmesh / ibgp-rr explicitly is the dual-AS case.
+            ng-container(*ngIf='overlayEnabled')
+              .form-row
+                label Overlay Protocol
+                select([(ngModel)]='overlayProtocol')
+                  option(value='') Auto (reuse underlay BGP group)
+                  option(value='ibgp-fullmesh') iBGP full mesh (EVPN signaling)
+                  option(value='ibgp-rr') iBGP with Route Reflector
+              .form-hint(*ngIf='overlayProtocol === "ibgp-fullmesh"') Leaves peer directly over loopbacks for EVPN. Recommended for dual-AS (eBGP underlay + iBGP overlay).
+              .form-row(*ngIf='overlayProtocol === "ibgp-fullmesh"')
+                label Mesh Scope
+                select([(ngModel)]='ibgpScope')
+                  option(value='all') Leaf + Spine (every node peers)
+                  option(value='leaf-only') Leaf only (spines stay pure L3 transit)
+              .form-row.form-check
+                label
+                  input(type='checkbox', [(ngModel)]='dualAsEnabled')
+                  span  Dual-AS (shared overlay AS via local-as)
+              .form-hint(*ngIf='dualAsEnabled') Overlay BGP group emits `local-as &lt;overlayAsn&gt;` so EVPN peers see the shared AS while underlay keeps per-node ASNs.
+              .form-row(*ngIf='dualAsEnabled')
+                label Overlay Shared ASN
+                input(type='number', min='1', max='4294967295', [(ngModel)]='overlayAsn')
 
             //- Advanced VXLAN overlay options
             .overlay-advanced(*ngIf='overlayEnabled && (underlayProtocol === "ebgp" || underlayProtocol === "ibgp-rr")')
