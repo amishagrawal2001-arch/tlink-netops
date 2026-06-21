@@ -1851,6 +1851,27 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         )
         this.draft.desiredPortCount = count
 
+        // No-op detection — if vendor/family/model/portSuffix/desiredPortCount all
+        // already match what's on the node AND ports exist, skip the destructive
+        // port-regeneration path (which would collapse channelized sub-ports back
+        // to base ports) and just refresh the visible startup config through the
+        // canonical regen. The button is mostly used as "refresh my config"; it
+        // should only rebuild ports when the user actually changed the model/family.
+        const noPortChange = (
+            this.node.ports.length > 0
+            && (this.node.vendor ?? '').trim() === vendor
+            && (this.node.switchFamily ?? '') === (switchFamily || '')
+            && (this.node.model ?? '') === (model || '')
+            && (this.node.portSuffix ?? '') === (portSuffix || '')
+            && (this.node.desiredPortCount ?? this.node.ports.length) === count
+        )
+        if (noPortChange) {
+            this.svc.regenerateConfigs(true)
+            this.portGenMsg = `Refreshed config from canonical regen (${this.node.ports.length} ports preserved)`
+            this.cdr.markForCheck()
+            return
+        }
+
         // For model-based profiles: use fixed labels, then extend with vendor format
         const lastGroupSuffix = fixedLabels
             ? (vendorKey === 'juniper' ? this._qfxLastGroupSuffix(model) : (portSuffix || ''))
