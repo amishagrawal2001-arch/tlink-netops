@@ -301,11 +301,20 @@
                 label Gateway Base
                 input(type='text', [(ngModel)]='irbGatewayBase', placeholder='192.168')
                 .form-hint Gateway IP: {{ irbGatewayBase }}.&lt;vlanId&gt;.1/24
-              //- Juniper-specific: MAC-VRF instances
+              //- Juniper-specific: MAC-VRF instances + service-type picker
               .form-row.form-check(*ngIf='irbMode !== "none" && hasVendor("Juniper")')
                 label
                   input(type='checkbox', [(ngModel)]='macVrfEnabled')
-                  span  MAC-VRF instances (Juniper — vlan-based/vlan-aware service types)
+                  span  MAC-VRF instances (Juniper EVPN — modern config; uncheck for legacy default-switch)
+              .form-row(*ngIf='irbMode !== "none" && hasVendor("Juniper") && macVrfEnabled')
+                label MAC-VRF Service Type
+                select([(ngModel)]='macVrfServiceType')
+                  option(value='vlan-aware') VLAN-Aware — one MAC-VRF for all tenant VLANs (recommended for ERB)
+                  option(value='vlan-based') VLAN-Based — one MAC-VRF per VLAN (isolation, more state)
+                  option(value='vlan-bundle') VLAN-Bundle — one MAC-VRF, all VLANs share one VNI (L2 transport)
+              .form-hint(*ngIf='macVrfEnabled && macVrfServiceType === "vlan-aware"') One MAC-VRF + L3 VNI for inter-VLAN routing. Standard ERB.
+              .form-hint(*ngIf='macVrfEnabled && macVrfServiceType === "vlan-based"') Per-VLAN MAC-VRF — each tenant VLAN gets its own routing-instance. Tighter isolation, larger state.
+              .form-hint(*ngIf='macVrfEnabled && macVrfServiceType === "vlan-bundle"') All VLANs bundled into one MAC-VRF sharing a single VNI. VLAN-ID semantics not preserved across the fabric — typical for transparent L2 DCI.
               //- Cisco-specific: VRF tenant hint
               .form-row.form-check(*ngIf='irbMode !== "none" && hasVendor("Cisco")')
                 label

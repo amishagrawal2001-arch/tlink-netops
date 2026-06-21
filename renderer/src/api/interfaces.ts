@@ -374,6 +374,13 @@ export interface Topology {
     irbEnabled?: boolean         // generate IRB interfaces for inter-VLAN routing (distributed gateway)
     irbGatewayBase?: string      // base gateway IP prefix, e.g. "192.168" → 192.168.<vlanId>.1/24
     macVrfEnabled?: boolean      // use MAC-VRF instances instead of default-switch EVI
+    /** When macVrfEnabled is true, which Junos service type to use:
+     *  • vlan-aware  — one MAC-VRF grouping every tenant VLAN (recommended for ERB)
+     *  • vlan-based  — one MAC-VRF per VLAN (isolation, more state)
+     *  • vlan-bundle — one MAC-VRF + one shared VNI bundling multiple VLANs
+     *                  (transparent L2 transport)
+     *  Default when unset: 'vlan-aware'. */
+    macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'
     irbMode?: 'symmetric' | 'asymmetric'  // symmetric = L3 VNI + Type-5 VRF; asymmetric = all VLANs on all leaves
     oismEnabled?: boolean        // OISM: IGMP snooping, SMET routes, assisted replication
     telemetryEnabled?: boolean   // gRPC/gNMI telemetry streaming
@@ -679,6 +686,7 @@ export interface BuilderConfig {
     irbMode?: 'symmetric' | 'asymmetric'
     irbGatewayBase?: string    // e.g. '192.168' → 192.168.<vlanId>.1/24
     macVrfEnabled?: boolean
+    macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'  // Junos MAC-VRF service type
     oismEnabled?: boolean
     telemetryEnabled?: boolean
     telemetryConfig?: TelemetryConfig

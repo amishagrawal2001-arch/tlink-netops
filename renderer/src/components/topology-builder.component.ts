@@ -125,6 +125,8 @@ export class TopologyBuilderComponent {
     irbMode: 'none' | 'symmetric' | 'asymmetric' = 'none'
     irbGatewayBase = '192.168'
     macVrfEnabled = false
+    /** Junos MAC-VRF service type. Only effective when macVrfEnabled + Juniper. */
+    macVrfServiceType: 'vlan-aware' | 'vlan-based' | 'vlan-bundle' = 'vlan-aware'
     oismEnabled = false
 
     // Telemetry
@@ -400,6 +402,15 @@ export class TopologyBuilderComponent {
             this.irbMode = 'none'
         }
 
+        // Default to MAC-VRF for Juniper overlay deployments — the modern
+        // Junos EVPN-VXLAN config uses MAC-VRF instances, not the legacy
+        // default-switch EVI. Leave macVrfServiceType at 'vlan-aware'
+        // (canonical ERB/CRB) unless the operator picks otherwise.
+        if (profile.overlayEnabled && this.hasVendor('Juniper')) {
+            this.macVrfEnabled = true
+            if (!this.macVrfServiceType) { this.macVrfServiceType = 'vlan-aware' }
+        }
+
         this.cdr.markForCheck()
     }
 
@@ -497,6 +508,7 @@ export class TopologyBuilderComponent {
             irbMode: this.irbMode !== 'none' && this.overlayEnabled ? this.irbMode as any : undefined,
             irbGatewayBase: this.irbMode !== 'none' && this.overlayEnabled ? this.irbGatewayBase : undefined,
             macVrfEnabled: this.macVrfEnabled && this.overlayEnabled ? true : undefined,
+            macVrfServiceType: this.macVrfEnabled && this.overlayEnabled ? this.macVrfServiceType : undefined,
             oismEnabled: this.oismEnabled && this.overlayEnabled ? true : undefined,
             telemetryEnabled: this.telemetryEnabled || undefined,
             telemetryConfig: this.telemetryEnabled ? {

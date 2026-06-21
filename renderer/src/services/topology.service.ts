@@ -1234,6 +1234,7 @@ export class TopologyService {
             irbMode: config.irbMode,
             irbGatewayBase: config.irbGatewayBase,
             macVrfEnabled: config.macVrfEnabled,
+            macVrfServiceType: config.macVrfServiceType,
             oismEnabled: config.oismEnabled,
             telemetryEnabled: config.telemetryEnabled,
             telemetryConfig: config.telemetryConfig,
@@ -2462,6 +2463,7 @@ export class TopologyService {
                 irbMode: topo.irbMode,
                 oismEnabled: topo.oismEnabled === true,
                 macVrfEnabled: topo.macVrfEnabled === true,
+                macVrfServiceType: topo.macVrfServiceType,
                 telemetryEnabled: n.telemetryEnabled ?? topo.telemetryEnabled === true,
                 telemetryConfig: topo.telemetryConfig,
 

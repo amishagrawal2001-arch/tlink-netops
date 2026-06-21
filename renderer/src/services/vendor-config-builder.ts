@@ -124,6 +124,11 @@ export interface VendorConfigContext {
     irbEnabled?: boolean              // generate IRB interfaces for inter-VLAN routing (distributed gateway)
     irbGatewayBase?: string           // base gateway IP prefix, e.g. "192.168" → 192.168.<vlanId>.1/24
     macVrfEnabled?: boolean           // use MAC-VRF instances instead of default-switch EVI
+    /** Junos MAC-VRF service type. Effective only when macVrfEnabled.
+     *  • vlan-aware  — one MAC-VRF grouping every tenant VLAN (default)
+     *  • vlan-based  — one MAC-VRF per VLAN
+     *  • vlan-bundle — one MAC-VRF + one shared VNI bundling multiple VLANs */
+    macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'
     irbMode?: 'symmetric' | 'asymmetric'  // symmetric = L3 VNI + Type-5; asymmetric = all VLANs everywhere
     oismEnabled?: boolean                // OISM: IGMP snooping, SMET, assisted replication
     telemetryEnabled?: boolean           // gRPC/gNMI telemetry streaming
@@ -642,24 +647,23 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set protocols bgp group OVERLAY neighbor ${peer}`)
                 }
 
-                // Group VLANs: "Isolated" prefix → vlan-based (1 VLAN per MAC-VRF)
-                // All others → vlan-aware (grouped under one MAC-VRF)
-                const isolatedMappings = mappings.filter(m => {
-                    const vlan = ctx.vlans.find(v => v.id === m.vlanId)
-                    return vlan?.name?.toLowerCase().includes('isolated')
-                })
-                const sharedMappings = mappings.filter(m => {
-                    const vlan = ctx.vlans.find(v => v.id === m.vlanId)
-                    return !vlan?.name?.toLowerCase().includes('isolated')
-                })
+                // Group VLANs by the operator's chosen MAC-VRF service type:
+                //   • vlan-based  → one MAC-VRF per VLAN
+                //   • vlan-aware  → one MAC-VRF grouping all VLANs (default)
+                //   • vlan-bundle → one MAC-VRF bundling all VLANs into one bridge
+                //                   domain mapped to a single shared VNI
+                const serviceType = ctx.macVrfServiceType ?? 'vlan-aware'
+                const isolatedMappings = serviceType === 'vlan-based' ? mappings : []
+                const sharedMappings = serviceType === 'vlan-aware' ? mappings : []
+                const bundleMappings = serviceType === 'vlan-bundle' ? mappings : []
 
-                // Emit vlan-based MAC-VRFs (one per isolated VLAN)
+                // Emit vlan-based MAC-VRFs (one per VLAN)
                 let rdIdx = 2
                 for (const m of isolatedMappings) {
                     const vlan = ctx.vlans.find(v => v.id === m.vlanId)
                     const vrfName = `macvrf-${(vlan?.name ?? `v${m.vlanId}`).toLowerCase().replace(/[^a-z0-9]/g, '-')}`
                     lines.push('')
-                    lines.push(`# MAC-VRF: ${vrfName} (vlan-based, isolated)`)
+                    lines.push(`# MAC-VRF: ${vrfName} (vlan-based)`)
                     lines.push(`set routing-instances ${vrfName} instance-type mac-vrf`)
                     lines.push(`set routing-instances ${vrfName} service-type vlan-based`)
                     lines.push(`set routing-instances ${vrfName} protocols evpn encapsulation vxlan`)
@@ -723,6 +727,28 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                             lines.push(`set routing-instances EVPN-VRF protocols evpn ip-prefix-routes vni ${(sharedMappings[0]?.vni ?? 50000) + 9000}`)
                         }
                     }
+                }
+
+                // Emit vlan-bundle MAC-VRF — all VLANs bundled into one bridge
+                // domain mapped to a single shared VNI. Used for transparent L2
+                // transport across sites where VLAN-ID semantics aren't preserved.
+                if (bundleMappings.length > 0) {
+                    const vrfName = 'macvrf-bundle'
+                    const bundleVni = bundleMappings[0].vni
+                    lines.push('')
+                    lines.push(`# MAC-VRF: ${vrfName} (vlan-bundle — all VLANs share VNI ${bundleVni})`)
+                    lines.push(`set routing-instances ${vrfName} instance-type mac-vrf`)
+                    lines.push(`set routing-instances ${vrfName} service-type vlan-bundle`)
+                    lines.push(`set routing-instances ${vrfName} protocols evpn encapsulation vxlan`)
+                    lines.push(`set routing-instances ${vrfName} protocols evpn extended-vni-list ${bundleVni}`)
+                    lines.push(`set routing-instances ${vrfName} protocols evpn default-gateway no-gateway-community`)
+                    lines.push(`set routing-instances ${vrfName} vtep-source-interface lo0.0`)
+                    lines.push(`set routing-instances ${vrfName} route-distinguisher ${rid}:${rdIdx}`)
+                    lines.push(`set routing-instances ${vrfName} vrf-target target:1:${bundleVni}`)
+                    const vlanIdList = bundleMappings.map(m => m.vlanId).join(',')
+                    lines.push(`set routing-instances ${vrfName} vlans bundle vlan-id-list ${vlanIdList}`)
+                    lines.push(`set routing-instances ${vrfName} vlans bundle vxlan vni ${bundleVni}`)
+                    rdIdx++
                 }
             } else if (ctx.macVrfEnabled && isSpine) {
                 // ── MAC-VRF spine: iBGP route reflector only, no VTEP ──────────
