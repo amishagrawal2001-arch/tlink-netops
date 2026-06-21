@@ -1765,12 +1765,20 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
             // EVPN-VXLAN overlay
             overlayEnabled: topoOverlay && asn != null && (this.node.vlans?.length ?? 0) > 0,
+            overlayAsn: this.node.overlayAsn,
             overlayNeighbors: (nodeRole === 'leaf' || nodeRole === 'border-leaf' || nodeRole === 'tor') ? spineLoopbacks : leafLoopbacks,
             vniMappings: isSpine ? [] : (this.node.vlans ?? [])
                 .filter(v => v.id >= 100 && v.id < 4000)
                 .map(v => ({ vlanId: v.id, vni: vniBase + v.id, vlanName: v.name })),
             vtepSourceIp: isSpine ? undefined : (loopIp || undefined),
             nodeRole,
+            irbEnabled: topo.irbEnabled === true,
+            irbGatewayBase: topo.irbGatewayBase,
+            irbMode: topo.irbMode,
+            oismEnabled: topo.oismEnabled === true,
+            macVrfEnabled: topo.macVrfEnabled === true,
+            telemetryEnabled: this.node.telemetryEnabled ?? topo.telemetryEnabled === true,
+            telemetryConfig: topo.telemetryConfig,
 
             // OSPF
             ospfInterfaces,
