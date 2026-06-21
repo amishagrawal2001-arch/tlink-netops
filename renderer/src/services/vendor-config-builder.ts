@@ -789,6 +789,40 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} vlans bundle vlan-id-list ${vlanIdList}`)
                     lines.push(`set routing-instances ${vrfName} vlans bundle vxlan vni ${bundleVni}`)
                     rdIdx++
+
+                    // Single shared IRB for the entire bundle — vlan-bundle is
+                    // ONE bridge domain, so one anycast gateway covers it. Pick
+                    // the first tenant VLAN's ID as the IRB unit and gateway IP.
+                    // Skip when there are no tenant VLANs in the bundle (the
+                    // whole bundle is infrastructure — pure L2 transparent
+                    // transport, no L3 needed).
+                    const bundleTenantVlans = bundleMappings.filter(m => m.vlanId >= 100 && m.vlanId < 900)
+                    if (ctx.irbEnabled && bundleTenantVlans.length) {
+                        const irbUnit = bundleTenantVlans[0].vlanId
+                        const gwIp = `${gwBase}.${irbUnit}.254/24`
+                        lines.push('')
+                        lines.push('# IRB — single anycast gateway for the entire bundle')
+                        lines.push(`set interfaces irb unit ${irbUnit} family inet address ${gwIp}`)
+                        lines.push(`set interfaces irb unit ${irbUnit} mac 00:00:5e:00:53:aa`)
+                        lines.push(`set routing-instances ${vrfName} vlans bundle l3-interface irb.${irbUnit}`)
+
+                        // Type-5 VRF for north-south routing out of the bundle.
+                        // Bundle has no inter-VLAN routing semantics (all VLANs
+                        // share one bridge), but the IRB still needs an L3 VRF
+                        // to advertise its subnet via EVPN ip-prefix-routes.
+                        if (!hasExplicitT5Vrfs(ctx)) {
+                            rdIdx++
+                            lines.push('')
+                            lines.push('# Type-5 VRF — north-south routing out of the bundle')
+                            lines.push('set routing-instances EVPN-VRF instance-type vrf')
+                            lines.push(`set routing-instances EVPN-VRF route-distinguisher ${rid}:${rdIdx}`)
+                            lines.push(`set routing-instances EVPN-VRF vrf-target target:${asn}:1`)
+                            lines.push(`set routing-instances EVPN-VRF interface irb.${irbUnit}`)
+                            lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes advertise direct-nexthop')
+                            lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes encapsulation vxlan')
+                            lines.push(`set routing-instances EVPN-VRF protocols evpn ip-prefix-routes vni ${bundleVni + 9000}`)
+                        }
+                    }
                 }
             } else if (ctx.macVrfEnabled && isSpine) {
                 // ── MAC-VRF spine: iBGP route reflector only, no VTEP ──────────
