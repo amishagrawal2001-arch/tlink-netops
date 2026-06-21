@@ -1429,8 +1429,15 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     minChannelsRequired = Math.max(minChannelsRequired, ch + 1)
                 }
             }
-            const target = Math.max(desired, minChannelsRequired)
-            if (target > desired) { linkedLocked += 1 }
+            // Preserve the operator's existing channelization count instead of
+            // bumping every port up to the speed-derived max. If they already
+            // channelized into 2 sub-ports, model/family changes shouldn't
+            // silently expand that to 8. Linked-port floor (minChannelsRequired)
+            // still wins to avoid orphaning links.
+            const existingChannelCount = existingByChannel.size > 1 ? existingByChannel.size : 0
+            const baseTarget = existingChannelCount > 0 ? existingChannelCount : desired
+            const target = Math.max(baseTarget, minChannelsRequired)
+            if (target > baseTarget) { linkedLocked += 1 }
 
             for (const id of this._groupPortIdsForBase(ports, baseLabel)) { usedIds.delete(id) }
 
@@ -3086,9 +3093,22 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             return
         }
 
-        let channelCount = forcedChannels && forcedChannels > 1
-            ? forcedChannels
-            : this._sanitizeChannelCount(this.portChannelDrafts[portId], 2)
+        // _speedBreakoutChannelsForPort returns the MAX channels the port's
+        // current speed supports (fills the physical capacity). The user can
+        // pick FEWER — e.g. 2x100G on an 800G port leaves 600G unused but is
+        // perfectly valid Junos. Honor the operator's choice when present,
+        // clamped to [2, max]. Default to the max when no choice exists.
+        let channelCount: number
+        if (this.portChannelDrafts[portId] != null) {
+            const userChoice = this._sanitizeChannelCount(this.portChannelDrafts[portId], 2)
+            channelCount = forcedChannels && forcedChannels > 1
+                ? Math.min(userChoice, forcedChannels)
+                : userChoice
+        } else {
+            channelCount = forcedChannels && forcedChannels > 1
+                ? forcedChannels
+                : this._sanitizeChannelCount(undefined, 2)
+        }
         this.portChannelDrafts[portId] = channelCount
 
         const baseLabel = source.label.includes(':')
