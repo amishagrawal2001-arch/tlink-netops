@@ -1873,14 +1873,18 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         )
         const firstLabelBase = (this.node.ports[0]?.label ?? '').split(':')[0]
         const labelsLookCurrent = firstLabelBase === expectedFirstLabel
+        // Compare against the ACTUAL port array length, not node.desiredPortCount
+        // — applyDesiredPortCount writes the new target to the node BEFORE calling
+        // this function, so checking desiredPortCount would always look "matched"
+        // and silently skip the port mutation.
         const noPortChange = (
-            this.node.ports.length > 0
+            this.node.ports.length === count
+            && this.node.ports.length > 0
             && labelsLookCurrent
             && (this.node.vendor ?? '').trim() === vendor
             && (this.node.switchFamily ?? '') === (switchFamily || '')
             && (this.node.model ?? '') === (model || '')
             && (this.node.portSuffix ?? '') === (portSuffix || '')
-            && (this.node.desiredPortCount ?? this.node.ports.length) === count
         )
         if (noPortChange) {
             this.svc.regenerateConfigs(true)
