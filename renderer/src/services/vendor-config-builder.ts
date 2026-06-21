@@ -659,6 +659,10 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
 
                 // Emit vlan-based MAC-VRFs (one per VLAN)
                 let rdIdx = 2
+                // Track tenant IRBs across all vlan-based MAC-VRFs so we can
+                // emit a single shared EVPN-VRF (Type-5) afterward.
+                const vlanBasedIrbs: { vlanId: number; vni: number }[] = []
+                const gwBase = ctx.irbGatewayBase ?? '10.10'
                 for (const m of isolatedMappings) {
                     const vlan = ctx.vlans.find(v => v.id === m.vlanId)
                     const vrfName = `macvrf-${(vlan?.name ?? `v${m.vlanId}`).toLowerCase().replace(/[^a-z0-9]/g, '-')}`
@@ -674,7 +678,36 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} vrf-target target:1:${m.vni}`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
+                    // Tenant IRB: bind the anycast gateway directly into this
+                    // MAC-VRF's vlan. Infra VLANs (id < 100 or >= 900) skip the
+                    // IRB so we don't emit malformed IPv4 octets or stick the
+                    // underlay/native VLAN behind an inter-VLAN VRF.
+                    if (ctx.irbEnabled && m.vlanId >= 100 && m.vlanId < 900) {
+                        const gwIp = `${gwBase}.${m.vlanId}.254/24`
+                        lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp}`)
+                        lines.push(`set interfaces irb unit ${m.vlanId} mac 00:00:5e:00:53:aa`)
+                        lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} l3-interface irb.${m.vlanId}`)
+                        vlanBasedIrbs.push({ vlanId: m.vlanId, vni: m.vni })
+                    }
                     rdIdx++
+                }
+                // Shared Type-5 EVPN-VRF across every vlan-based MAC-VRF —
+                // one inter-VLAN routing instance, all tenant IRBs join it.
+                // Suppressed when the template defines explicit VRFs in ctx.vrfs
+                // (RLI 52387) so we don't collide with emitJunosT5Vrfs.
+                if (ctx.irbEnabled && vlanBasedIrbs.length && !hasExplicitT5Vrfs(ctx)) {
+                    rdIdx++
+                    lines.push('')
+                    lines.push('# Type-5 VRF for inter-VLAN routing (across vlan-based MAC-VRFs)')
+                    lines.push('set routing-instances EVPN-VRF instance-type vrf')
+                    lines.push(`set routing-instances EVPN-VRF route-distinguisher ${rid}:${rdIdx}`)
+                    lines.push(`set routing-instances EVPN-VRF vrf-target target:${asn}:1`)
+                    for (const irb of vlanBasedIrbs) {
+                        lines.push(`set routing-instances EVPN-VRF interface irb.${irb.vlanId}`)
+                    }
+                    lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes advertise direct-nexthop')
+                    lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes encapsulation vxlan')
+                    lines.push(`set routing-instances EVPN-VRF protocols evpn ip-prefix-routes vni ${vlanBasedIrbs[0].vni + 9000}`)
                 }
 
                 // Emit vlan-aware MAC-VRF (one for all shared VLANs)
