@@ -1107,6 +1107,12 @@ export class TopologyService {
                 ports.push({ id: portId, label: portLabel, enabled: true, speed })
             }
 
+            // Default mgmt IP — sequential out of 192.168.1.0/24. Lets the
+            // generated config header carry a real management address and
+            // gives Test SSH / Show Version a starting target. The operator
+            // can override per-node from the Info tab afterward.
+            const mgmtIp = `192.168.1.${(ni + 1) % 256}/24`
+
             allNodes.push({
                 id, type: roleMeta.defaultType, label: pn.label,
                 x: pn.x, y: pn.y,
@@ -1115,6 +1121,7 @@ export class TopologyService {
                 switchFamily: isJuniper ? 'QFX' as SwitchFamily : undefined,
                 vlans: group.vlans ? group.vlans.map(v => ({ ...v })) : undefined,
                 role: group.role,
+                mgmtIp,
             })
         }
 

@@ -142,7 +142,6 @@ export class TopologyBuilderComponent {
     bulkVlanPrefix = 'VLAN'
     bulkVlanRoles: string[] = ['leaf']
     bulkVlanPreview: { count: number; range: string } | null = null
-    bulkVlanMacVrfType: 'shared' | 'isolated' = 'shared'
 
     readonly vlanTemplates = VLAN_TEMPLATES
     readonly serviceProfiles = SERVICE_PROFILES
@@ -458,6 +457,12 @@ export class TopologyBuilderComponent {
             this.cdr.markForCheck()
             return null
         }
+        // Validate IRB gateway base format (e.g. "192.168" → 192.168.<vlan>.254/24)
+        if (this.overlayEnabled && this.irbMode !== 'none' && !this._isValidIrbGatewayBase()) {
+            this.buildError = 'Gateway Base must be "X.Y" with octets 0–255 (e.g. "192.168")'
+            this.cdr.markForCheck()
+            return null
+        }
 
         let vlans: VlanDefinition[] | undefined
         if (this.selectedVlanTemplate) {
@@ -465,15 +470,24 @@ export class TopologyBuilderComponent {
             if (vt) { vlans = vt.vlans }
         }
 
-        const groups: BuilderNodeGroup[] = this.groups.map(g => ({
-            role: g.role,
-            count: g.count,
-            vendor: g.vendor || undefined,
-            model: g.model || undefined,
-            speed: g.speed,
-            portCount: g.portCount,
-            vlans: vlans ?? g.vlans,
-        }))
+        // Spine/super-spine roles in ERB do pure L3 transit — they shouldn't
+        // carry tenant VLANs. CRB centralizes routing on spines so they DO
+        // need VLANs there. Filter accordingly so the emitter doesn't have to
+        // rely on its strip-spine-vlans guard at regen time.
+        const spineRoles = new Set(['spine', 'super-spine'])
+        const isCrb = this.overlayEnabled && this.irbMode === 'asymmetric'
+        const groups: BuilderNodeGroup[] = this.groups.map(g => {
+            const skipTenantVlans = vlans && spineRoles.has(g.role) && this.overlayEnabled && !isCrb
+            return {
+                role: g.role,
+                count: g.count,
+                vendor: g.vendor || undefined,
+                model: g.model || undefined,
+                speed: g.speed,
+                portCount: g.portCount,
+                vlans: skipTenantVlans ? g.vlans : (vlans ?? g.vlans),
+            }
+        })
 
         return {
             name: this.topoName.trim(),
@@ -564,24 +578,62 @@ export class TopologyBuilderComponent {
         this.cdr.markForCheck()
     }
 
-    /** Apply bulk VLANs to matching node groups */
+    /** Apply bulk VLANs to matching node groups.
+     *  MAC-VRF service type is now driven by macVrfServiceType (vlan-aware /
+     *  vlan-based / vlan-bundle) — no need to rename VLANs to "Isolated-*"
+     *  to signal it as the legacy heuristic used to. */
     applyBulkVlans (): void {
         const vlans = this.parseVlanRange(this.bulkVlanInput)
         if (!vlans.length) { return }
-        // When MAC-VRF is enabled, prefix VLAN names to signal the MAC-VRF type to the config generator
-        // "Isolated-*" → vlan-based MAC-VRF (1 VLAN per MAC-VRF)
-        // Other names → vlan-aware MAC-VRF (grouped under 1 MAC-VRF)
-        if (this.macVrfEnabled && this.bulkVlanMacVrfType === 'isolated') {
-            for (const v of vlans) {
-                v.name = `Isolated-${this.bulkVlanPrefix}-${v.id}`
-            }
-        }
         for (const g of this.groups) {
             if (this.bulkVlanRoles.includes(g.role)) {
                 g.vlans = [...vlans.map(v => ({ ...v }))]
             }
         }
         this.cdr.markForCheck()
+    }
+
+    /** Called when the operator toggles "Enable EVPN-VXLAN Overlay" off.
+     *  Resets overlay-only state so re-enabling doesn't show stale picks
+     *  from a previous overlay configuration. */
+    onOverlayEnabledChange (): void {
+        if (!this.overlayEnabled) {
+            this.overlayProtocol = ''
+            this.ibgpScope = 'all'
+            this.dualAsEnabled = false
+            this.irbMode = 'none'
+            this.macVrfEnabled = false
+            this.oismEnabled = false
+        }
+        this.cdr.markForCheck()
+    }
+
+    /** Whether the form has enough state for a successful build. Drives
+     *  the Build button's disabled attribute. Mirrors the checks in
+     *  _assembleConfig but as a pure getter so the button reflects state
+     *  in real time. */
+    get canBuild (): boolean {
+        if (!this.groups.length) { return false }
+        if (!this.topoName.trim()) { return false }
+        if (this.underlayProtocol !== 'none') {
+            if (this.spineAsnStart < 1 || this.spineAsnStart > 4294967295) { return false }
+            if (this.underlayProtocol === 'ebgp'
+                && (this.leafAsnStart < 1 || this.leafAsnStart > 4294967295)) { return false }
+        }
+        if (this.overlayEnabled && (this.vniBase < 1 || this.vniBase > 16777215)) { return false }
+        if (this.overlayEnabled && this.irbMode !== 'none' && !this._isValidIrbGatewayBase()) { return false }
+        return true
+    }
+
+    /** Validate the IRB gateway base — must be `X.Y` where X and Y are
+     *  octets in 0..255. The full gateway IP is then `<base>.<vlanId>.254`
+     *  so the third octet (vlanId) needs to be < 256, which the tenant
+     *  filter (100..899) already enforces in the emitter. */
+    private _isValidIrbGatewayBase (): boolean {
+        const m = this.irbGatewayBase.match(/^(\d+)\.(\d+)$/)
+        if (!m) { return false }
+        const a = Number(m[1]); const b = Number(m[2])
+        return a >= 0 && a <= 255 && b >= 0 && b <= 255
     }
 
     /** Toggle a role in bulkVlanRoles */

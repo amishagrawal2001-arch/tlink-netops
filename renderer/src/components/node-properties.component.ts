@@ -1509,6 +1509,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             update.startupConfig = startupConfig
         }
         this.svc.updateNodeConfig(this.nodeId, update)
+        // Canonical regen overwrites the local _buildVendorStartupConfig output —
+        // closes drift between this helper and topology.service._regenerateConfigs,
+        // so any new overlay/IRB field added there is picked up here automatically.
+        this.svc.regenerateConfigs(true)
 
         const speedLabel = operatingSpeed ?? 'Auto'
         const detailParts: string[] = []
@@ -2011,6 +2015,9 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             ports,
             startupConfig,
         })
+        // Canonical regen — overwrites local helper output so no drift between
+        // _buildVendorStartupConfig and topology.service._regenerateConfigs.
+        this.svc.regenerateConfigs(true)
 
         const details: string[] = []
         if (added.length) { details.push(`+${added.length} added`) }
@@ -3215,6 +3222,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             update.startupConfig = startupConfig
         }
         this.svc.updateNodeConfig(this.nodeId, update)
+        // Canonical regen overwrites the local helper output so the per-node
+        // config picks up any topology-wide field (overlay/IRB/dual-AS) that
+        // _buildVendorStartupConfig might lag behind.
+        this.svc.regenerateConfigs(true)
         const forceMsg = forcedChannels && forcedChannels > 1
             ? ` (auto from ${source.speed})`
             : ''
@@ -3302,6 +3313,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             update.startupConfig = startupConfig
         }
         this.svc.updateNodeConfig(this.nodeId, update)
+        // Canonical regen overwrites the local helper output so the per-node
+        // config picks up any topology-wide field (overlay/IRB/dual-AS) that
+        // _buildVendorStartupConfig might lag behind.
+        this.svc.regenerateConfigs(true)
         this.portGenMsg = `Reset channelization on ${baseLabel}`
         this.cdr.markForCheck()
     }

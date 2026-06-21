@@ -255,9 +255,11 @@
                 input(
                   type='checkbox',
                   [(ngModel)]='overlayEnabled',
-                  [disabled]='underlayProtocol === "none" || underlayProtocol === "ospf" || underlayProtocol === "ospfv3" || underlayProtocol === "isis"'
+                  (ngModelChange)='onOverlayEnabledChange()',
+                  [disabled]='underlayProtocol === "none"'
                 )
                 span  Enable EVPN-VXLAN Overlay
+              .form-hint(*ngIf='overlayEnabled && (underlayProtocol === "ospf" || underlayProtocol === "ospfv3" || underlayProtocol === "isis")') BGP-free underlay design — IGP provides reachability, iBGP overlay carries EVPN signaling.
             .form-row(*ngIf='overlayEnabled')
               label VNI Base
               input(type='number', min='1', max='16777215', [(ngModel)]='vniBase')
@@ -287,8 +289,9 @@
                 label Overlay Shared ASN
                 input(type='number', min='1', max='4294967295', [(ngModel)]='overlayAsn')
 
-            //- Advanced VXLAN overlay options
-            .overlay-advanced(*ngIf='overlayEnabled && (underlayProtocol === "ebgp" || underlayProtocol === "ibgp-rr")')
+            //- Advanced VXLAN overlay options — visible whenever overlay is on,
+            //- regardless of underlay (eBGP / iBGP / OSPF / IS-IS all allowed).
+            .overlay-advanced(*ngIf='overlayEnabled')
               .form-row
                 label IRB Mode
                 select([(ngModel)]='irbMode')
@@ -334,15 +337,10 @@
               .form-row
                 label Name Prefix
                 input(type='text', [(ngModel)]='bulkVlanPrefix', placeholder='VLAN', (input)='updateBulkVlanPreview()')
-              .form-row(*ngIf='macVrfEnabled && hasVendor("Juniper")')
-                label MAC-VRF Type
-                select([(ngModel)]='bulkVlanMacVrfType')
-                  option(value='shared') VLAN-Aware (shared MAC-VRF)
-                  option(value='isolated') VLAN-Based (isolated per-VLAN MAC-VRF)
-              .form-row(*ngIf='macVrfEnabled && hasVendor("Juniper")')
-                .form-hint.macvrf-hint(style='margin-left: 120px')
-                  span(*ngIf='bulkVlanMacVrfType === "shared"') All VLANs grouped under one MAC-VRF with IRB gateway
-                  span(*ngIf='bulkVlanMacVrfType === "isolated"') Each VLAN gets a dedicated MAC-VRF (no IRB, firewall as gateway)
+              //- MAC-VRF service type is set above in the overlay section
+              //- (macVrfServiceType: vlan-aware / vlan-based / vlan-bundle).
+              //- Bulk VLANs respect that choice automatically — no per-bulk
+              //- override here.
               .form-row
                 label Apply to Roles
                 .role-checks
@@ -357,7 +355,7 @@
                     span  ToR
               .vlan-bulk-preview(*ngIf='bulkVlanPreview')
                 span Will create {{ bulkVlanPreview.count }} VLANs ({{ bulkVlanPreview.range }})
-                span(*ngIf='macVrfEnabled')  — {{ bulkVlanMacVrfType === 'isolated' ? bulkVlanPreview.count + ' MAC-VRF instances' : '1 MAC-VRF instance' }}
+                span(*ngIf='macVrfEnabled')  — {{ macVrfServiceType === 'vlan-based' ? bulkVlanPreview.count + ' MAC-VRF instances' : '1 MAC-VRF instance' }}
               button.btn-apply-vlans(type='button', (click)='applyBulkVlans()', [disabled]='!bulkVlanInput') Apply VLANs to Groups
 
         .step-preview
@@ -539,4 +537,4 @@
       button.btn-secondary(type='button', *ngIf='step > 1', (click)='back()') Back
       button.btn-primary(type='button', *ngIf='step < 3', [disabled]='step === 1 && groups.length === 0', (click)='next()') Next
       button.btn-primary(type='button', *ngIf='step === 3', [disabled]='!topoName.trim()', (click)='generatePreview()') Preview
-      button.btn-primary.btn-build(type='button', *ngIf='step === 4', (click)='build()') Confirm Build
+      button.btn-primary.btn-build(type='button', *ngIf='step === 4', [disabled]='!canBuild', (click)='build()') Confirm Build
