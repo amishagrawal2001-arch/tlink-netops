@@ -2465,9 +2465,20 @@ export class TopologyService {
                         .map(v => ({ vlanId: v.id, vni: vniBase + v.id, vlanName: v.name })),
                 vtepSourceIp: (isSpineRole && !isCrb) ? undefined : (loopIp || undefined),
                 nodeRole: nodeRole as any,
-                irbEnabled: topo.irbEnabled === true,
+                // irbEnabled: explicit `true` wins. When undefined AND this is
+                // a modern EVPN-VXLAN fabric (overlay + MAC-VRF), default to
+                // true — that's the canonical ERB shape and the only way to
+                // get a usable L3 gateway. Legacy templates that pre-date the
+                // explicit irbEnabled field stayed L2-only otherwise. Explicit
+                // `false` still wins so pure-L2 fabrics opt out cleanly.
+                irbEnabled: topo.irbEnabled === true
+                    || (topoOverlay && topo.macVrfEnabled === true && topo.irbEnabled === undefined),
                 irbGatewayBase: topo.irbGatewayBase,
-                irbMode: topo.irbMode,
+                // Default irbMode to symmetric (ERB) for the same reason as
+                // irbEnabled above — pre-irbMode templates with MAC-VRF should
+                // default to the canonical ERB shape.
+                irbMode: topo.irbMode
+                    ?? (topoOverlay && topo.macVrfEnabled === true ? 'symmetric' : undefined),
                 oismEnabled: topo.oismEnabled === true,
                 macVrfEnabled: topo.macVrfEnabled === true,
                 macVrfServiceType: topo.macVrfServiceType,
