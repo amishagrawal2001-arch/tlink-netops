@@ -697,12 +697,19 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
                     }
 
-                    // IRB for shared vlan-aware MAC-VRF
-                    if (ctx.irbEnabled) {
+                    // IRB for shared vlan-aware MAC-VRF — only tenant VLANs.
+                    // Infrastructure VLANs (id < 100 like MGMT, or id >= 900 like
+                    // Underlay-P2P / Native) must not get an anycast gateway:
+                    //   • gatewayBase + vlanId would emit invalid IPv4 for vlanId
+                    //     >= 256 (e.g. "192.168.900.254" — octet > 255)
+                    //   • a Type-5 inter-VLAN routing path for the underlay VLAN
+                    //     would be nonsensical anyway
+                    const irbMappings = sharedMappings.filter(m => m.vlanId >= 100 && m.vlanId < 900)
+                    if (ctx.irbEnabled && irbMappings.length) {
                         const gwBase = ctx.irbGatewayBase ?? '10.10'
                         lines.push('')
                         lines.push('# IRB interfaces — distributed anycast gateway (vlan-aware MAC-VRF)')
-                        for (const m of sharedMappings) {
+                        for (const m of irbMappings) {
                             const gwIp = `${gwBase}.${m.vlanId}.254/24`
                             lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp}`)
                             lines.push(`set interfaces irb unit ${m.vlanId} mac 00:00:5e:00:53:aa`)
@@ -719,12 +726,12 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                             lines.push('set routing-instances EVPN-VRF instance-type vrf')
                             lines.push(`set routing-instances EVPN-VRF route-distinguisher ${rid}:${rdIdx}`)
                             lines.push(`set routing-instances EVPN-VRF vrf-target target:${asn}:1`)
-                            for (const m of sharedMappings) {
+                            for (const m of irbMappings) {
                                 lines.push(`set routing-instances EVPN-VRF interface irb.${m.vlanId}`)
                             }
                             lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes advertise direct-nexthop')
                             lines.push('set routing-instances EVPN-VRF protocols evpn ip-prefix-routes encapsulation vxlan')
-                            lines.push(`set routing-instances EVPN-VRF protocols evpn ip-prefix-routes vni ${(sharedMappings[0]?.vni ?? 50000) + 9000}`)
+                            lines.push(`set routing-instances EVPN-VRF protocols evpn ip-prefix-routes vni ${(irbMappings[0]?.vni ?? 50000) + 9000}`)
                         }
                     }
                 }
