@@ -2186,12 +2186,24 @@ export class TopologyService {
             connectedPorts.add(tgtKey)
         }
 
+        // In ERB (symmetric IRB), spines are pure L3 transit and shouldn't
+        // carry tenant VLANs. CRB (asymmetric) puts the gateway on the spines,
+        // so they DO need the VLANs. Apply the filter once at the service-
+        // profile level so the topology data is correct, instead of relying
+        // on the emitter's strip-spine guard at regen time.
+        const isCrb = profile.irbMode === 'asymmetric' || topo.irbMode === 'asymmetric'
+        const isErbWithOverlay = profile.overlayEnabled && !isCrb
+
         const nodes = topo.nodes.map(node => {
             const nodeRole = inferRole(node)
             const nodeTier = roleTier[nodeRole] ?? 3
 
-            // Apply VLANs to node
-            const nodeVlans = (overwrite || !node.vlans?.length) ? vlans.map(v => ({ ...v })) : node.vlans
+            // Apply VLANs to node — except spines in ERB, which stay L3-only.
+            const isSpineInErb = isErbWithOverlay
+                && (nodeRole === 'spine' || nodeRole === 'super-spine')
+            const nodeVlans = isSpineInErb
+                ? (node.vlans ?? [])  // preserve existing (likely empty) — no tenant push
+                : ((overwrite || !node.vlans?.length) ? vlans.map(v => ({ ...v })) : node.vlans)
 
             // Apply port rules
             const ports = node.ports.map(port => {
@@ -2465,9 +2477,13 @@ export class TopologyService {
                 //     Spines stay as pure IP transit with no EVPN config —
                 //     overlayNeighbors=[] so the emitter skips the OVERLAY
                 //     BGP group entirely on spines.
-                overlayNeighbors: (
-                    underlay === 'ibgp-fullmesh' && topo.ibgpScope === 'leaf-only'
-                )
+                // Leaf-only intent is keyed off ibgpScope alone — operator
+                // wants leaves talking directly regardless of whether the
+                // underlay is iBGP or eBGP. The old gate required
+                // underlay === 'ibgp-fullmesh' which silently broke dual-AS
+                // (eBGP underlay + iBGP overlay): leaves fell back to the
+                // else branch and peered with the spine instead.
+                overlayNeighbors: topo.ibgpScope === 'leaf-only'
                     ? (isLeafRole
                         ? leafLoopbacks.filter(ip => ip !== loopIp)
                         : [])

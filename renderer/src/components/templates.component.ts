@@ -227,22 +227,23 @@ export class TemplatesComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck()
     }
 
-    /** Fork: load the template, then immediately open the save dialog so the
-     *  user can save edits-as-a-new template after tweaking. Implemented by
-     *  loading the template and emitting `switchToBuilder` so the user lands
-     *  in the builder with the forked content. The save action is then a
-     *  separate explicit "Save current as template" from the Templates dialog
-     *  next time they open it. */
+    /** Fork: load the template into the live topology and append "(copy)" to
+     *  the name as a hint that this is a derivative. The user can then edit
+     *  nodes/links on the canvas and "Save current as template" from the
+     *  Templates dialog later when they're ready.
+     *
+     *  Previously this also emitted `switchToBuilder` — but the builder is
+     *  a from-scratch wizard whose default form state would overwrite the
+     *  forked topology if the user clicked through to Build. Opening the
+     *  canvas directly is the correct landing for a fork. */
     forkTemplate (tpl: TopologyTemplate, $event: Event): void {
         $event.stopPropagation()
         const hasNodes = this.svc.topology.nodes.length > 0
         if (hasNodes && !confirm(this._confirmReplaceMessage(tpl))) { return }
         this.svc.loadTemplate(tpl)
         this._trackRecent(tpl.id)
-        // Append " (copy)" to the topology name as a hint that this is a derivative.
         try { (this.svc as any).rename?.(`${tpl.name} (copy)`) } catch { /* ignore */ }
         this.closed.emit()
-        this.switchToBuilder.emit()
     }
 
     cancelSaveDialog (): void {
