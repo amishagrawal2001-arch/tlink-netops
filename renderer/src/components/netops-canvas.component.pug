@@ -130,6 +130,9 @@
         button.menu-item(type='button', (click)='openBuilder(); closeMenus()')
           span.mi-icon ⬡
           span.mi-label Build Custom…
+        button.menu-item(type='button', *ngIf='hasT5Vrfs', (click)='addT5Tenant(); closeMenus()')
+          span.mi-icon 🧶
+          span.mi-label Add T5 Tenant…
         .menu-sep
         button.menu-item(type='button', (click)='saveTopology(); closeMenus()')
           span.mi-icon ↓

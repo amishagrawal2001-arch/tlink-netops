@@ -2589,6 +2589,120 @@ export class TopologyService {
         this._patch({ nodes })
     }
 
+    // ── T5 Stitching — add a new tenant VRF to an existing T5 fabric ───────
+
+    /** Add a new T5 tenant to an existing T5-stitching topology. Idempotent
+     *  on the tenant id — re-adding the same id is a no-op. Adds:
+     *   • A new VLAN to every leaf node (so the IRB has a bridge)
+     *   • A new VrfDefinition with the canonical T5 + interconnect shape,
+     *     copying the existing first VRF's iGW / interconnect / domain
+     *     conventions so the new tenant fits the existing fabric
+     *
+     *  Operator picks:
+     *   • Tenant name (e.g. "Tenant-E")
+     *   • VLAN id (e.g. 105)
+     *   • VNI (e.g. 70105) — interconnect VNI = vni + 10000 by convention
+     *
+     *  Routing options derive from the first VRF — same domain-ids, same
+     *  policy. If no T5 VRF exists yet, this method is a no-op + returns
+     *  false (the operator should load a T5 template first).
+     */
+    addT5Tenant (params: {
+        tenantId?: string
+        tenantName: string
+        vlanId: number
+        routingVni: number
+        vrfTargetDcSide?: string         // default: target:<asn>:<200000+vlanId> derived from first VRF
+        vrfTargetInterco?: string        // default: target:<vlanId*111>:<vlanId*111>
+    }): boolean {
+        const topo = this.topology
+        const vrfs = (topo as any).vrfs as any[] | undefined
+        if (!vrfs?.length) { return false }
+
+        const id = params.tenantId
+            || `t5-${params.tenantName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+        if (vrfs.some(v => v.id === id || v.name === params.tenantName)) {
+            return false   // idempotent — already exists
+        }
+
+        // Reference VRF to copy iGW / interconnect conventions from.
+        const ref = vrfs[0]
+        const refIdx = vrfs.length      // index used for RD pair (1,3,5,...)
+        const newVrf: any = {
+            id,
+            name: params.tenantName,
+            instanceType: 'vrf',
+            routingVni: params.routingVni,
+            routeDistinguisher: `<loopback>:${refIdx * 2 + 1}`,
+            vrfTarget: params.vrfTargetDcSide
+                ?? `target:65101:${200000 + params.vlanId}`,
+            domainId: ref.domainId,
+            memberNodes: [...ref.memberNodes],
+            interconnectNodes: ref.interconnectNodes ? [...ref.interconnectNodes] : undefined,
+            vlans: [params.vlanId],
+            exportPolicy: ref.exportPolicy,
+            interconnect: ref.interconnect ? {
+                routingVni: params.routingVni + 10000,
+                vrfTarget: params.vrfTargetInterco
+                    ?? `target:${params.vlanId * 111}:${params.vlanId * 111}`,
+                routeDistinguisher: `<loopback1>:${refIdx * 2 + 2}`,
+                domainId: ref.interconnect.domainId,
+            } : undefined,
+            description: `${params.tenantName} — auto-added tenant (VNI ${params.routingVni}, VLAN ${params.vlanId}).`,
+        }
+
+        // Add the tenant VLAN to every leaf node that already hosts other tenants.
+        // We identify "tenant-carrying" leaves as memberNodes minus the iGW
+        // (interconnect) nodes — leaves are the difference.
+        const igwSet = new Set(newVrf.interconnectNodes ?? [])
+        const leafIndices = (newVrf.memberNodes as number[]).filter(i => !igwSet.has(i))
+        const updatedNodes = topo.nodes.map((n, idx) => {
+            if (!leafIndices.includes(idx)) { return n }
+            const existingVlans = n.vlans ?? []
+            if (existingVlans.some(v => v.id === params.vlanId)) { return n }
+            return { ...n, vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }] }
+        })
+
+        this._patch({
+            nodes: updatedNodes,
+            ...({ vrfs: [...vrfs, newVrf] } as any),
+        })
+        this._regenerateConfigs(true)
+        return true
+    }
+
+    /** Remove a T5 tenant — drops the VrfDefinition AND the tenant VLAN from
+     *  the previously-affected nodes. */
+    removeT5Tenant (tenantId: string): boolean {
+        const topo = this.topology
+        const vrfs = (topo as any).vrfs as any[] | undefined
+        if (!vrfs?.length) { return false }
+        const target = vrfs.find(v => v.id === tenantId)
+        if (!target) { return false }
+
+        const tenantVlanIds = new Set<number>(target.vlans ?? [])
+        const remaining = vrfs.filter(v => v.id !== tenantId)
+        // A VLAN is safe to drop from nodes only if NO remaining VRF still
+        // claims it — multi-VRF VLAN sharing is unusual but handle it.
+        const stillUsed = new Set<number>()
+        for (const v of remaining) { for (const vid of (v.vlans ?? [])) { stillUsed.add(vid) } }
+        const droppable = new Set<number>([...tenantVlanIds].filter(id => !stillUsed.has(id)))
+
+        const updatedNodes = topo.nodes.map(n => {
+            if (!n.vlans?.length) { return n }
+            const next = n.vlans.filter(v => !droppable.has(v.id))
+            if (next.length === n.vlans.length) { return n }
+            return { ...n, vlans: next }
+        })
+
+        this._patch({
+            nodes: updatedNodes,
+            ...({ vrfs: remaining } as any),
+        })
+        this._regenerateConfigs(true)
+        return true
+    }
+
     // ── Private ────────────────────────────────────────────────────────────
 
     private _patchNode (id: string, changes: Partial<TopologyNode>): void {

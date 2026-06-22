@@ -6029,6 +6029,64 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     closeTemplates (): void { this.showTemplates = false; this.cdr.markForCheck() }
     openBuilder (): void { this.showBuilder = true; this.cdr.markForCheck() }
     closeBuilder (): void { this.showBuilder = false; this.cdr.markForCheck() }
+
+    /** True when the current topology has at least one T5-stitching VRF —
+     *  drives visibility of the "Add T5 Tenant…" menu item. */
+    get hasT5Vrfs (): boolean {
+        return ((this.svc.topology as any).vrfs?.length ?? 0) > 0
+    }
+
+    /** Prompt-driven flow for adding a new T5 tenant: tenant name + VLAN id
+     *  + L3 VNI. Service inherits everything else (RDs, RTs, domain-ids,
+     *  iGW selection) from the first existing VRF. Idempotent. */
+    addT5Tenant (): void {
+        const vrfs = (this.svc.topology as any).vrfs as any[] | undefined
+        if (!vrfs?.length) {
+            this.statusMsg = 'No T5 VRF in topology — load a T5-stitching template first'
+            this.cdr.markForCheck()
+            return
+        }
+        const usedVlans = new Set<number>()
+        const usedVnis = new Set<number>()
+        for (const v of vrfs) {
+            if (v.routingVni) { usedVnis.add(v.routingVni) }
+            for (const vid of (v.vlans ?? [])) { usedVlans.add(vid) }
+        }
+        const nextVlan = (() => {
+            for (let id = 105; id < 500; id += 1) { if (!usedVlans.has(id)) { return id } }
+            return 200
+        })()
+        const nextVni = (() => {
+            let n = 70105
+            while (usedVnis.has(n)) { n += 1 }
+            return n
+        })()
+
+        const name = prompt('Tenant name (e.g. "Tenant-E"):', `Tenant-${String.fromCharCode(65 + vrfs.length)}`)
+        if (!name) { return }
+        const vlanStr = prompt(`Tenant VLAN ID (1-4094):`, String(nextVlan))
+        if (!vlanStr) { return }
+        const vlanId = Number(vlanStr)
+        if (!Number.isFinite(vlanId) || vlanId < 1 || vlanId > 4094) {
+            this.statusMsg = `Invalid VLAN id "${vlanStr}"`; this.cdr.markForCheck(); return
+        }
+        const vniStr = prompt(`L3 VNI (interconnect VNI auto-derives as VNI + 10000):`, String(nextVni))
+        if (!vniStr) { return }
+        const routingVni = Number(vniStr)
+        if (!Number.isFinite(routingVni) || routingVni < 1 || routingVni > 16777215) {
+            this.statusMsg = `Invalid VNI "${vniStr}"`; this.cdr.markForCheck(); return
+        }
+
+        const ok = this.svc.addT5Tenant({
+            tenantName: name.trim(),
+            vlanId,
+            routingVni,
+        })
+        this.statusMsg = ok
+            ? `Added T5 tenant "${name}" — VLAN ${vlanId}, VNI ${routingVni} (interco ${routingVni + 10000})`
+            : `Tenant "${name}" already exists — pick a different name`
+        this.cdr.markForCheck()
+    }
     toggleIpVisibility (): void { this.showIpLabels = !this.showIpLabels; this.cdr.markForCheck() }
     toggleVlanView (): void {
         this.showVlanView = !this.showVlanView
