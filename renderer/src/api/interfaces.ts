@@ -376,6 +376,12 @@ export interface Topology {
     ibgpScope?: 'all' | 'leaf-only'
     overlayEnabled?: boolean
     vniBase?: number             // default 10000; VNI = vniBase + vlanId
+    /** Service profile id (e.g. 'svc-erb') that was applied to this topology
+     *  — preserved so the Topology Builder pre-fill can re-seed the profile
+     *  dropdown, and so save→load round-trips keep the choice. Only the id is
+     *  stored; the profile body is looked up from SERVICE_PROFILES at use
+     *  time, so updates to the catalog flow through. */
+    serviceProfileId?: string
     irbEnabled?: boolean         // generate IRB interfaces for inter-VLAN routing (distributed gateway)
     irbGatewayBase?: string      // base gateway IP prefix, e.g. "192.168" → 192.168.<vlanId>.1/24
     macVrfEnabled?: boolean      // use MAC-VRF instances instead of default-switch EVI
@@ -1090,6 +1096,10 @@ export interface TopologyTemplate {
     ibgpScope?: 'all' | 'leaf-only'
     overlayEnabled?: boolean
     vniBase?: number
+    /** Service profile id this template is meant to pair with. loadTemplate
+     *  forwards it onto topology.serviceProfileId so the builder pre-fill
+     *  can re-seed the dropdown after a fork. */
+    serviceProfileId?: string
     irbEnabled?: boolean
     irbGatewayBase?: string
     macVrfEnabled?: boolean
@@ -4143,7 +4153,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
     {
         id: 'jnpr-evpn-t5-stitching-qfx5240-mini',
         name: 'Juniper T5 Stitching — QFX5240 mini (2 leaf + 1 spine)',
-        description: '1 QFX5240 spine acting as the interconnect gateway (iGW) + 2 QFX5240 leaves as DC VTEPs + 2 hosts. Single T5-VRF (vni 70101) on the leaves; iGW spine re-originates the T5 prefixes onto the interconnect VNI 80101 with target:111:111. Demonstrates the per-VRF interconnect{} stanza + domain-path-id loop prevention from the EVPN Type-5 Stitching with Domain-Path sample doc. Pair with the "EVPN Type-5 Stitching (Domain-Path)" service profile for the canonical fabric defaults.',
+        description: '1 QFX5240 spine acting as the interconnect gateway (iGW) + 2 QFX5240 leaves as DC VTEPs + 2 hosts. Single T5-VRF (vni 70101) on the leaves; iGW spine re-originates the T5 prefixes onto the interconnect VNI 80101 with target:111:111. Demonstrates the per-VRF interconnect{} stanza + domain-path-id loop prevention from the EVPN Type-5 Stitching with Domain-Path sample doc. Paired with the EVPN Type-5 Stitching (Domain-Path) service profile.',
         icon: '🧵',
         category: 'dci',
         kind: 'container',
@@ -4152,6 +4162,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
         overlayProtocol: 'ibgp-fullmesh',
+        serviceProfileId: 'svc-evpn-t5-stitch-dpath',
         irbEnabled: true,
         irbMode: 'symmetric',
         macVrfEnabled: true,

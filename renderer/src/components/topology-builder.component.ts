@@ -263,6 +263,18 @@ export class TopologyBuilderComponent implements OnInit {
         if (topo.macVrfServiceType) { this.macVrfServiceType = topo.macVrfServiceType }
         this.oismEnabled = topo.oismEnabled === true
 
+        // Service profile + VLAN template — restore both if the topology
+        // remembers them. The applied profile sets selectedVlanTemplate
+        // via onServiceProfileChange semantics, so let it cascade.
+        const tplProfileId = (topo as any).serviceProfileId as string | undefined
+        if (tplProfileId) {
+            const matchedProfile = this.serviceProfiles.find(p => p.id === tplProfileId)
+            if (matchedProfile) {
+                this.selectedServiceProfile = tplProfileId
+                this.selectedVlanTemplate = matchedProfile.vlanTemplateId
+            }
+        }
+
         // ASN starts: derive from observed per-role ASNs so the rebuild
         // matches the loaded fabric as closely as a formula can.
         const spineAsns = topo.nodes

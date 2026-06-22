@@ -736,6 +736,7 @@ export class TopologyService {
             ibgpScope: tpl.ibgpScope,
             overlayEnabled: tpl.overlayEnabled,
             vniBase: tpl.vniBase,
+            serviceProfileId: (tpl as any).serviceProfileId,
             irbEnabled: tpl.irbEnabled,
             irbGatewayBase: tpl.irbGatewayBase,
             irbMode: tpl.irbMode,
@@ -2119,6 +2120,11 @@ export class TopologyService {
 
         const topo = this.topology
         const links = topo.links
+
+        // Record which profile was applied so subsequent builder opens can
+        // re-seed the dropdown — otherwise the operator has to remember
+        // which profile they picked when forking.
+        topo.serviceProfileId = profileId
 
         // Propagate routing/EVPN flags from service profile to topology so
         // the emitter and overlay-neighbor logic see them. Each field is

@@ -356,6 +356,7 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             ibgpScope: t.ibgpScope,
             overlayEnabled: t.overlayEnabled,
             vniBase: t.vniBase,
+            serviceProfileId: (t as any).serviceProfileId,
             irbEnabled: t.irbEnabled,
             irbGatewayBase: t.irbGatewayBase,
             irbMode: t.irbMode,
