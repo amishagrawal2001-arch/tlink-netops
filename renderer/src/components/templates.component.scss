@@ -370,7 +370,11 @@ $radius:    10px;
 
 // ─── Recents strip (R3) ────────────────────────────────────────────────────
 .tpl-recents {
-  margin: 10px 0 14px;
+  // Align with the modal's 20px horizontal content inset that the
+  // sibling sections (.tpl-subtitle, .tpl-filters, .tpl-grid) use.
+  // Without these margins the strip pokes out flush to the modal edge
+  // and the chips look like they're overflowing the left.
+  margin: 10px 20px 14px;
   padding: 8px 12px;
   background: rgba(59, 130, 246, 0.04);
   border: 1px solid rgba(59, 130, 246, 0.18);
