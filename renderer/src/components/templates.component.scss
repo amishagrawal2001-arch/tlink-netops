@@ -189,7 +189,12 @@ $radius:    10px;
 
 .tpl-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    // Responsive: as many ~260px-wide columns as fit. `minmax(0, 1fr)`
+    // — NOT `1fr` — so a card's intrinsic content width (long names,
+    // descriptions) can't blow out the track. Without minmax(0, ...)
+    // a long, unbroken word in .tpl-card-desc forces the column wider
+    // than its share and the rightmost cards overflow off the modal.
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 12px;
     padding: 12px 20px 20px;
     overflow-y: auto;
@@ -212,6 +217,12 @@ $radius:    10px;
     flex-direction: column;
     gap: 6px;
     transition: background 0.15s, border-color 0.15s, transform 0.12s;
+    // Allow the card to shrink to whatever the grid track gives it,
+    // and break long content (e.g. "interconnect", model strings)
+    // instead of forcing the column wider than the grid intends.
+    min-width: 0;
+    overflow: hidden;
+    word-break: break-word;
 
     &.tpl-hovered {
         background: var(--bg-card);
@@ -275,6 +286,7 @@ $radius:    10px;
 
 .tpl-card-meta {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-top: 4px;
 }
