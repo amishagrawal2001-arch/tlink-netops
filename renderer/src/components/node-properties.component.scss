@@ -1158,6 +1158,66 @@ $radius:      6px;
 .config-push-replace-text { display: flex; flex-direction: column; gap: 2px; }
 .config-push-replace-hint { color: var(--text-2); font-size: 10.5px; }
 
+.config-push-replace-preview {
+    margin: -4px 0 8px 0;
+    padding: 6px 8px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: $radius;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.config-push-replace-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.config-push-replace-preview-toggle {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover { color: var(--accent); }
+}
+
+.config-push-replace-preview-edit-hint {
+    color: var(--text-2);
+    font-size: 10px;
+}
+
+.config-push-replace-preview-list {
+    list-style: none;
+    margin: 6px 0 0 0;
+    padding: 6px 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    max-height: 200px;
+    overflow: auto;
+    font-family: 'SF Mono', 'Menlo', monospace;
+    font-size: 10.5px;
+    color: var(--text-2);
+
+    li { padding: 1px 0; word-break: break-all; }
+}
+
+.config-push-replace-preview-empty {
+    margin-top: 6px;
+    padding: 6px 8px;
+    color: var(--text-2);
+    font-style: italic;
+    font-size: 10.5px;
+}
+
 .config-push-actions {
     display: flex;
     gap: 6px;

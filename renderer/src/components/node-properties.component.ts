@@ -3726,6 +3726,24 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
      *  Configs". Default off so the side-panel button stays a pure merge
      *  unless the user opts in. */
     configPushReplace = false
+    /** Toggles the read-only preview of derived delete lines under the
+     *  Replace checkbox. Read-only here by design — the right-click
+     *  Push Config dialog is the surface for editing them. */
+    configPushReplaceShowPreview = false
+
+    /** Read-only preview of what the heuristic will prepend before the
+     *  set lines when configPushReplace is on. Computed lazily — same
+     *  derivation as the SSH push path so what you see is what gets
+     *  sent. Empty when Replace mode is off, vendor is missing, or
+     *  the config body has nothing to derive from. */
+    get configPushReplacePreview (): string[] {
+        if (!this.configPushReplace || !this.node) { return [] }
+        const config = (this.draft.startupConfig ?? '').trim()
+        const vendorKey = (this.node.vendor ?? '').trim().toLowerCase()
+        if (!config || !vendorKey) { return [] }
+        const preserveInterfaces = detectMgmtInterfaces(config, this.node.mgmtIp)
+        return deriveDeletesFromConfig(config, vendorKey, { preserveInterfaces })
+    }
 
     /** Find the matching containerlab container for this node */
     private _findContainerForNode (): { name: string; state: string; kind: string } | undefined {

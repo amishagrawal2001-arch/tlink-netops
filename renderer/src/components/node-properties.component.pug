@@ -960,6 +960,25 @@
           | Replace existing (Delete + Set) —
           span.config-push-replace-hint
             |  prepend `delete &lt;feature&gt;` (Junos) or `no &lt;feature&gt;` (IOS/EOS) for each top-level container in the config. Management interface excluded automatically.
+
+      //- Preview of what Replace mode will prepend. Read-only; for
+      //- per-line editing, right-click the node → Push Config opens a
+      //- 2-pane (Set + Delete) dialog with a Suggest Deletes button.
+      .config-push-replace-preview(*ngIf='configPushReplace && canPushSsh && !canPushContainer')
+        .config-push-replace-preview-header
+          button.config-push-replace-preview-toggle(
+            type='button',
+            (click)='configPushReplaceShowPreview = !configPushReplaceShowPreview; cdr.markForCheck()'
+          )
+            span {{ configPushReplaceShowPreview ? '▾' : '▸' }}
+            | &nbsp;{{ configPushReplacePreview.length }} delete line{{ configPushReplacePreview.length === 1 ? '' : 's' }} will be prepended
+          span.config-push-replace-preview-edit-hint
+            | To edit, right-click the node → Push Config
+        ul.config-push-replace-preview-list(*ngIf='configPushReplaceShowPreview && configPushReplacePreview.length')
+          li(*ngFor='let line of configPushReplacePreview') {{ line }}
+        .config-push-replace-preview-empty(
+          *ngIf='configPushReplaceShowPreview && !configPushReplacePreview.length'
+        ) Nothing to delete — the config produced no derivable top-level containers (or the management interface guard skipped them).
       //- Pre-push validation panel \u2014 shown when the staged config has any
       //- issues. Errors get a red border + a more cautious confirm button
       //- label; warnings are advisory.
