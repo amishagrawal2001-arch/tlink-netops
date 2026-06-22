@@ -217,12 +217,11 @@ $radius:    10px;
     flex-direction: column;
     gap: 6px;
     transition: background 0.15s, border-color 0.15s, transform 0.12s;
-    // Allow the card to shrink to whatever the grid track gives it,
-    // and break long content (e.g. "interconnect", model strings)
-    // instead of forcing the column wider than the grid intends.
+    // Let the card shrink to the grid track. Restricted to min-width
+    // here so existing card content (name, description, meta) keeps
+    // its natural height — overflow: hidden previously clipped
+    // everything below the top row.
     min-width: 0;
-    overflow: hidden;
-    word-break: break-word;
 
     &.tpl-hovered {
         background: var(--bg-card);
@@ -282,11 +281,19 @@ $radius:    10px;
     color: var(--text-muted);
     line-height: 1.5;
     flex: 1;
+    // Wrap long unbroken words ("EVPN-Type-5-BasedStitching", "QFX5240-64OD")
+    // inside the card so the description can't push the grid track wider
+    // than its share.
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.tpl-card-name {
+    word-break: break-word;
 }
 
 .tpl-card-meta {
     display: flex;
-    flex-wrap: wrap;
     gap: 6px;
     margin-top: 4px;
 }
