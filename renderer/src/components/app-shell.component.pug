@@ -1,6 +1,6 @@
 .app-shell
   tab-bar(
-    *ngIf='!isHelpMode',
+    *ngIf='!isHelpMode && !isBuilderMode',
     [tabs]='tabMgr.tabs$ | async',
     [activeId]='tabMgr.activeTabId$ | async',
     (tabActivate)='onTabActivate($event)',
@@ -9,5 +9,6 @@
     (tabRename)='onTabRename($event)',
     (tabTearOut)='onTabTearOut($event)'
   )
-  .tab-canvas-host(#tabHost='', [hidden]='isHelpMode')
+  .tab-canvas-host(#tabHost='', [hidden]='isHelpMode || isBuilderMode')
   help-view(*ngIf='isHelpMode')
+  topology-builder(*ngIf='isBuilderMode', [standalone]='true', (closed)='onBuilderStandaloneClose()')

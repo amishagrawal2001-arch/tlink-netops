@@ -39,10 +39,27 @@ $radius:    10px;
     flex-shrink: 0;
 }
 
-// Drag affordance — header acts as the move handle.
+// Drag affordance — header acts as the move handle (in-page mode only).
 .builder-drag-handle {
     cursor: move;
     user-select: none;
+}
+
+// Standalone mode — builder is the only thing in its own OS window. Drop
+// the dim overlay + modal centering, fill the whole viewport, no shadow.
+.builder-overlay.builder-standalone {
+    background: var(--bg-app);
+    backdrop-filter: none;
+
+    .builder-modal {
+        width: 100%;
+        max-width: none;
+        height: 100vh;
+        max-height: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
 }
 
 .builder-title {
