@@ -2745,8 +2745,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
 
     {
         id: 'jnpr-dc-spine-leaf-mini',
-        name: 'Juniper Spine-Leaf Mini',
-        description: '1 QFX5130 spine + 2 QFX5120 leafs + 2 servers. eBGP underlay + EVPN-VXLAN with IRB distributed gateway. Dual-AS pattern: per-node underlay ASN (65001 spine, 65011/65012 leaves), shared overlayAsn=65000 so the iBGP OVERLAY group forms across the eBGP underlay via `local-as` override.',
+        name: 'Juniper EVPN-VXLAN Spine-Leaf Mini (T2 + T5)',
+        description: '1 QFX5130 spine + 2 QFX5120 leafs + 2 servers. eBGP underlay + EVPN-VXLAN signalling Type-2 (MAC/IP) for intra-VLAN reachability and Type-5 (IP prefix) for inter-VLAN routing via the symmetric-IRB distributed gateway. Dual-AS pattern: per-node underlay ASN (65001 spine, 65011/65012 leaves), shared overlayAsn=65000 so the iBGP OVERLAY group forms across the eBGP underlay via `local-as` override.',
         icon: '🌱',
         category: 'datacenter',
         underlayProtocol: 'ebgp',
