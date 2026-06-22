@@ -211,6 +211,15 @@ export class TopologyBuilderComponent implements OnInit {
         return `translate(${this.dragX}px, ${this.dragY}px)`
     }
 
+    /** Header mousedown wrapper — drag is in-page-modal only. Standalone
+     *  mode uses the OS title bar so this no-ops there. Wrapped (instead of
+     *  conditional pug binding) because Angular template syntax can't
+     *  short-circuit an event-handler call cleanly. */
+    onHeaderMouseDown (event: MouseEvent): void {
+        if (this.standalone) { return }
+        this.onDragStart(event)
+    }
+
     onDragStart (event: MouseEvent): void {
         // Skip drag if the user clicked the close button or any other
         // interactive element inside the header (we don't want to swallow

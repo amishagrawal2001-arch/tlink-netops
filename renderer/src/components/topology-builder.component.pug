@@ -12,7 +12,7 @@
     //- Drag handle on in-page modal; standalone mode uses the OS title bar.
     .builder-header(
       [class.builder-drag-handle]='!standalone',
-      (mousedown)='!standalone && onDragStart($event)'
+      (mousedown)='onHeaderMouseDown($event)'
     )
       .builder-title
         span.builder-title-icon ⬡

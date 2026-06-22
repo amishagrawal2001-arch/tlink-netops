@@ -610,6 +610,21 @@ ipcMain.handle('open-builder-window', async (event, opts: { currentNodeCount?: n
         nodeCount: String(opts.currentNodeCount ?? 0),
         topoName: opts.currentTopologyName ?? '',
     } })
+    // Surface load failures so the operator sees something other than a black
+    // window when the bundle / route fails to mount.
+    builderWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+        console.error(`[builder-window] did-fail-load code=${code} desc=${desc} url=${url}`)
+    })
+    builderWindow.webContents.on('render-process-gone', (_e, details) => {
+        console.error(`[builder-window] render-process-gone reason=${details.reason} exit=${details.exitCode}`)
+    })
+    // Auto-open DevTools while we debug the standalone-render path. Comment
+    // out once the window renders reliably.
+    builderWindow.webContents.once('did-finish-load', () => {
+        if (builderWindow && !builderWindow.isDestroyed()) {
+            builderWindow.webContents.openDevTools({ mode: 'detach' })
+        }
+    })
     builderWindow.on('closed', () => {
         builderWindow = null
         builderParentWebContentsId = null
