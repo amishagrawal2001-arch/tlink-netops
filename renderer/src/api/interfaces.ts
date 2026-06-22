@@ -3328,6 +3328,12 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         version: '1.0.0',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        // Super-spines (ASN 65000, both) act as iBGP route reflectors for the
+        // multi-pod fabric. iGW spines and leaves in each pod share an ASN
+        // per tier so iBGP peers form within the overlay AS. Without
+        // overlayProtocol set, the emitter would default overlay = underlay
+        // (eBGP) and the RR pattern would never fire.
+        overlayProtocol: 'ibgp-rr',
         irbEnabled: true,
         irbMode: 'symmetric',
         macVrfEnabled: true,
@@ -4185,6 +4191,10 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 loopbackIp: '10.0.0.1/32',
                 loopbackIpSecondary: '10.0.0.101/32',  // lo0.1 — interconnect-facing
                 asn: 4200000001,
+                // Shared overlay AS for iBGP EVPN signaling across the fabric.
+                // Each node keeps its unique underlay ASN for eBGP Clos and
+                // overrides to overlayAsn via `local-as` on the OVERLAY group.
+                overlayAsn: 65000,
                 role: 'spine',
                 description: 'QFX5240 iGW + EVPN RR — peers with both leaves over the OVERLAY group AND re-originates T5-VRF-A (vni 70101 → vni 80101) onto the interconnect domain. lo0 = DC-side RD source, lo0.1 = interco-side RD source. domain-path-id 65000:1:evpn (DC) → 65000:2:evpn-dci (interco).',
                 ports: [
@@ -4200,6 +4210,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.0.11/24',
                 loopbackIp: '10.0.0.11/32',
                 asn: 4200001001,
+                overlayAsn: 65000,
                 role: 'leaf',
                 description: 'DC leaf — T5-VRF-A vni 70101, tenant subnet 192.168.101.0/24, IRB irb.101 bound to the VRF. Per-domain RT target:65101:200001.',
                 vlans: [
@@ -4217,22 +4228,25 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.0.12/24',
                 loopbackIp: '10.0.0.12/32',
                 asn: 4200001002,
+                overlayAsn: 65000,
                 role: 'leaf',
-                description: 'DC leaf — T5-VRF-A vni 70101, tenant subnet 192.168.102.0/24, IRB irb.101 bound to the VRF.',
+                description: 'DC leaf — T5-VRF-A vni 70101, tenant subnet 192.168.101.0/24 (L2-stretched anycast with leaf1), IRB irb.101 bound to the VRF.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
                     { id: 101, name: 'tenant-a' },
                 ],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.0.3/31' },
-                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'host net 192.168.102.0/24', vlanMode: 'access', vlan: 101 },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'host net 192.168.101.0/24', vlanMode: 'access', vlan: 101 },
                 ],
             },
-            // ── Hosts behind each leaf ──────────────────────────────────────────
+            // Hosts share subnet 192.168.101.0/24 — IRB anycast gateway
+            // 192.168.101.254 lives on both leaves. T5 routes 101.0/24 out
+            // to other domains via the iGW spine.
             { type: 'server', label: 'host1', x: 200, y: 440,
                 ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.10/24' }] },
             { type: 'server', label: 'host2', x: 560, y: 440,
-                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.102.10/24' }] },
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.11/24' }] },
         ],
         links: [
             // Spine ↔ leaves
@@ -4280,7 +4294,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
     {
         id: 'jnpr-evpn-t5-stitching-qfx5240-multi-tenant',
         name: 'Juniper T5 Stitching — QFX5240 multi-tenant (2 iGW + 4 leaf + 4 tenants)',
-        description: '2 QFX5240 iGW spines (RR + interconnect re-origination, redundant) + 4 QFX5240 leaves as DC VTEPs + 8 hosts. Four Pure-T5 tenant VRFs (Tenant-A/B/C/D, VNIs 70101-70104, per-tenant unique RT target:65101:200001-04, interconnect RT target:111:111-444 / VNI 80101-04). Demonstrates production-shape multi-tenant Type-5 stitching with dual iGWs for HA. Domain 65000:1:evpn (DC) ↔ 65000:2:evpn-dci (interconnect).',
+        description: '2 QFX5240 iGW spines (RR + interconnect re-origination, redundant) + 4 QFX5240 leaves as DC VTEPs + 8 hosts. Four Pure-T5 tenant VRFs (Tenant-A/B/C/D, VNIs 70101-70104, per-tenant unique RT target:65101:200001-04, interconnect RT target:111:111-444 / VNI 80101-04). Single-DC template — deploy in pair with a sibling fabric on the other side of the DCI; iGW et-0/0/5 is the interconnect-facing port (IP + remote-iGW BGP-multihop peering filled in post-fork). Each iGW already emits the per-VRF `interconnect { vni 80101 vrf-target target:111:111 }` re-origination block so once a remote peer comes up the stitching is live. Domain 65000:1:evpn (DC) ↔ 65000:2:evpn-dci (interconnect).',
         icon: '🧶',
         category: 'dci',
         kind: 'container',
@@ -4305,14 +4319,19 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 loopbackIp: '10.0.0.1/32',
                 loopbackIpSecondary: '10.0.0.101/32',
                 asn: 4200000001,
+                overlayAsn: 65000,
                 role: 'spine',
                 description: 'iGW spine 1 — EVPN RR for all 4 tenant VRFs + re-originates T5 NLRI onto interconnect domain. lo0 = DC-side, lo0.1 = interco-side.',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to leaf3' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to leaf4' },
-                    { id: 'et4', label: 'et-0/0/4', enabled: true, speed: '400G', description: 'to spine2-igw (MH peer)' },
+                    // 10.10.1.0/24 = spine1 ↔ leaf underlay /31s
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1', ipAddress: '10.10.1.0/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2', ipAddress: '10.10.1.2/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to leaf3', ipAddress: '10.10.1.4/31' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to leaf4', ipAddress: '10.10.1.6/31' },
+                    // 10.10.0.0/31 = spine1 ↔ spine2 MH peer
+                    { id: 'et4', label: 'et-0/0/4', enabled: true, speed: '400G', description: 'to spine2-igw (MH peer)', ipAddress: '10.10.0.0/31' },
+                    // Interconnect to remote DC — operator assigns post-fork
+                    // once a sibling deploy + DCI backbone is in place.
                     { id: 'et5', label: 'et-0/0/5', enabled: true, speed: '400G', description: 'to remote-DC iGW (interconnect)' },
                 ],
             },
@@ -4323,14 +4342,16 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 loopbackIp: '10.0.0.2/32',
                 loopbackIpSecondary: '10.0.0.102/32',
                 asn: 4200000002,
+                overlayAsn: 65000,
                 role: 'spine',
-                description: 'iGW spine 2 — redundant RR + interconnect re-origination peer to spine1-igw. Same role, separate AS so eBGP underlay between the two.',
+                description: 'iGW spine 2 — redundant RR + interconnect re-origination peer to spine1-igw. Same role, separate AS so eBGP underlay between the two; shared overlayAsn=65000 so iBGP EVPN signaling forms across the fabric.',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to leaf3' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to leaf4' },
-                    { id: 'et4', label: 'et-0/0/4', enabled: true, speed: '400G', description: 'to spine1-igw (MH peer)' },
+                    // 10.10.2.0/24 = spine2 ↔ leaf underlay /31s
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1', ipAddress: '10.10.2.0/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2', ipAddress: '10.10.2.2/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to leaf3', ipAddress: '10.10.2.4/31' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to leaf4', ipAddress: '10.10.2.6/31' },
+                    { id: 'et4', label: 'et-0/0/4', enabled: true, speed: '400G', description: 'to spine1-igw (MH peer)', ipAddress: '10.10.0.1/31' },
                     { id: 'et5', label: 'et-0/0/5', enabled: true, speed: '400G', description: 'to remote-DC iGW (interconnect)' },
                 ],
             },
@@ -4339,7 +4360,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'leaf1', x: 120, y: 260,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.11/32',
-                asn: 4200001001, role: 'leaf',
+                asn: 4200001001, overlayAsn: 65000, role: 'leaf',
                 description: 'Leaf 1 — hosts all 4 tenants (VLANs 101-104). Subnets 192.168.{101-104}.0/24.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
@@ -4349,8 +4370,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     { id: 104, name: 'tenant-d' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.1.1/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw', ipAddress: '10.10.2.1/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
                     { id: 'xe1', label: 'xe-0/0/1', enabled: true, speed: '25G', description: 'tenant-b host', vlanMode: 'access', vlan: 102 },
                 ],
@@ -4359,7 +4380,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'leaf2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.0.12/24', loopbackIp: '10.0.0.12/32',
-                asn: 4200001002, role: 'leaf',
+                asn: 4200001002, overlayAsn: 65000, role: 'leaf',
                 description: 'Leaf 2 — same 4-tenant footprint as leaf1.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
@@ -4369,8 +4390,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     { id: 104, name: 'tenant-d' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.1.3/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw', ipAddress: '10.10.2.3/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-c host', vlanMode: 'access', vlan: 103 },
                     { id: 'xe1', label: 'xe-0/0/1', enabled: true, speed: '25G', description: 'tenant-d host', vlanMode: 'access', vlan: 104 },
                 ],
@@ -4379,7 +4400,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'leaf3', x: 520, y: 260,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.0.13/24', loopbackIp: '10.0.0.13/32',
-                asn: 4200001003, role: 'leaf',
+                asn: 4200001003, overlayAsn: 65000, role: 'leaf',
                 description: 'Leaf 3 — same 4-tenant footprint.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
@@ -4389,8 +4410,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     { id: 104, name: 'tenant-d' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.1.5/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw', ipAddress: '10.10.2.5/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
                     { id: 'xe1', label: 'xe-0/0/1', enabled: true, speed: '25G', description: 'tenant-c host', vlanMode: 'access', vlan: 103 },
                 ],
@@ -4399,7 +4420,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'leaf4', x: 720, y: 260,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.0.14/24', loopbackIp: '10.0.0.14/32',
-                asn: 4200001004, role: 'leaf',
+                asn: 4200001004, overlayAsn: 65000, role: 'leaf',
                 description: 'Leaf 4 — same 4-tenant footprint.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
@@ -4409,8 +4430,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     { id: 104, name: 'tenant-d' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.1.7/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to spine2-igw', ipAddress: '10.10.2.7/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-b host', vlanMode: 'access', vlan: 102 },
                     { id: 'xe1', label: 'xe-0/0/1', enabled: true, speed: '25G', description: 'tenant-d host', vlanMode: 'access', vlan: 104 },
                 ],
@@ -4572,13 +4593,16 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.1.1/24',
                 loopbackIp: '10.1.0.1/32',
                 loopbackIpSecondary: '10.1.0.101/32',
-                asn: 4200000001, role: 'spine',
-                description: 'DC-A iGW spine 1 — RR + re-originates T5 NLRI to interco domain. eBGP multihop to dcB-spine1-igw / dcB-spine2-igw.',
+                asn: 4200000001, overlayAsn: 65001, role: 'spine',
+                description: 'DC-A iGW spine 1 — RR + re-originates T5 NLRI to interco domain. eBGP multihop to dcB-spine1-igw / dcB-spine2-igw via dci-overlay (uses underlay ASN, not overlayAsn).',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (MH peer)' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (DCI)' },
+                    // 10.10.1.0/24 block = DC-A internal underlay /31s.
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1', ipAddress: '10.10.1.0/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2', ipAddress: '10.10.1.2/31' },
+                    // 10.10.1.16/31 = DC-A spine↔spine MH peer.
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (MH peer)', ipAddress: '10.10.1.16/31' },
+                    // 10.99.0.0/30 = DCI cross-domain spine1↔spine1 pair.
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (DCI)', ipAddress: '10.99.0.0/31' },
                 ],
             },
             {
@@ -4587,13 +4611,14 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.1.2/24',
                 loopbackIp: '10.1.0.2/32',
                 loopbackIpSecondary: '10.1.0.102/32',
-                asn: 4200000002, role: 'spine',
+                asn: 4200000002, overlayAsn: 65001, role: 'spine',
                 description: 'DC-A iGW spine 2 — redundant RR + interconnect re-originator.',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (MH peer)' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (DCI)' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1', ipAddress: '10.10.1.4/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2', ipAddress: '10.10.1.6/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (MH peer)', ipAddress: '10.10.1.17/31' },
+                    // 10.99.0.4/31 = DCI cross-domain spine2↔spine2 pair.
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (DCI)', ipAddress: '10.99.0.4/31' },
                 ],
             },
             // 2,3: DC-A leaves
@@ -4601,15 +4626,15 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'dcA-leaf1', x: 100, y: 240,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.0.11/32',
-                asn: 4200001001, role: 'leaf',
+                asn: 4200001001, overlayAsn: 65001, role: 'leaf',
                 description: 'DC-A leaf 1 — tenant-a subnet 192.168.101.0/24.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
                     { id: 101, name: 'tenant-a' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw', ipAddress: '10.10.1.1/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw', ipAddress: '10.10.1.5/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
                 ],
             },
@@ -4617,15 +4642,15 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'dcA-leaf2', x: 480, y: 240,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.0.12/32',
-                asn: 4200001002, role: 'leaf',
+                asn: 4200001002, overlayAsn: 65001, role: 'leaf',
                 description: 'DC-A leaf 2 — same tenant-a footprint.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
                     { id: 101, name: 'tenant-a' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw', ipAddress: '10.10.1.3/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw', ipAddress: '10.10.1.7/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
                 ],
             },
@@ -4637,13 +4662,14 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.2.1/24',
                 loopbackIp: '10.2.0.1/32',
                 loopbackIpSecondary: '10.2.0.101/32',
-                asn: 4200000101, role: 'spine',
-                description: 'DC-B iGW spine 1 — eBGP multihop to DC-A iGWs over DCI backbone.',
+                asn: 4200000101, overlayAsn: 65002, role: 'spine',
+                description: 'DC-B iGW spine 1 — eBGP multihop to DC-A iGWs over DCI backbone. Own overlay AS 65002 so iBGP within DC-B doesn\'t leak into DC-A\'s mesh; cross-domain T5 flows via dci-overlay (uses underlay ASN).',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (MH peer)' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (DCI)' },
+                    // 10.10.2.0/24 block = DC-B internal underlay /31s.
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1', ipAddress: '10.10.2.0/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2', ipAddress: '10.10.2.2/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (MH peer)', ipAddress: '10.10.2.16/31' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (DCI)', ipAddress: '10.99.0.1/31' },
                 ],
             },
             {
@@ -4652,13 +4678,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 mgmtIp: '172.16.2.2/24',
                 loopbackIp: '10.2.0.2/32',
                 loopbackIpSecondary: '10.2.0.102/32',
-                asn: 4200000102, role: 'spine',
+                asn: 4200000102, overlayAsn: 65002, role: 'spine',
                 description: 'DC-B iGW spine 2 — redundant.',
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2' },
-                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (MH peer)' },
-                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (DCI)' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1', ipAddress: '10.10.2.4/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2', ipAddress: '10.10.2.6/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (MH peer)', ipAddress: '10.10.2.17/31' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (DCI)', ipAddress: '10.99.0.5/31' },
                 ],
             },
             // 6,7: DC-B leaves — DIFFERENT subnet than DC-A (T5 stitching
@@ -4668,15 +4694,15 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'dcB-leaf1', x: 600, y: 240,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.0.11/32',
-                asn: 4200001101, role: 'leaf',
+                asn: 4200001101, overlayAsn: 65002, role: 'leaf',
                 description: 'DC-B leaf 1 — tenant-a subnet 192.168.201.0/24 (locally distinct from DC-A; T5 advertises 192.168.101.0/24 in from DC-A and 192.168.201.0/24 out to DC-A).',
                 vlans: [
                     { id: 10, name: 'MGMT' },
                     { id: 201, name: 'tenant-a' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw', ipAddress: '10.10.2.1/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw', ipAddress: '10.10.2.5/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 201 },
                 ],
             },
@@ -4684,15 +4710,15 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 type: 'switch', label: 'dcB-leaf2', x: 980, y: 240,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.0.12/32',
-                asn: 4200001102, role: 'leaf',
+                asn: 4200001102, overlayAsn: 65002, role: 'leaf',
                 description: 'DC-B leaf 2.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
                     { id: 201, name: 'tenant-a' },
                 ],
                 ports: [
-                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
-                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw', ipAddress: '10.10.2.3/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw', ipAddress: '10.10.2.7/31' },
                     { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 201 },
                 ],
             },
