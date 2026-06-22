@@ -531,7 +531,17 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         }
     }
 
-    ngOnDestroy (): void { this._subs.forEach(s => s.unsubscribe()) }
+    ngOnDestroy (): void {
+        this._subs.forEach(s => s.unsubscribe())
+        // Close any open config-edit child windows + tear down their
+        // message handlers so they don't leak after the panel goes away.
+        for (const entry of this._configWindows.values()) {
+            clearInterval(entry.poll)
+            window.removeEventListener('message', entry.handler)
+            try { if (!entry.win.closed) { entry.win.close() } } catch { /* ignore */ }
+        }
+        this._configWindows.clear()
+    }
 
     private _loadNode (): void {
         if (!this.nodeId) { this.node = null; return }
@@ -3563,22 +3573,41 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
     // ── Config editor in new window ───────────────────────────────────────────
 
-    private _configWindow: Window | null = null
-    private _configMessageHandler: ((e: MessageEvent) => void) | null = null
+    /** One config-edit window per node — keyed by nodeId so the operator
+     *  can have several open side-by-side (e.g. compare spine1 vs leaf2).
+     *  Same-node Expand focuses the existing window instead of opening
+     *  a duplicate. Each entry tracks the window + message handler +
+     *  poll timer so we can clean them all up when the window closes. */
+    private _configWindows = new Map<string, {
+        win: Window
+        handler: (e: MessageEvent) => void
+        poll: ReturnType<typeof setInterval>
+    }>()
 
     openConfigWindow (): void {
-        // If already open, focus it
-        if (this._configWindow && !this._configWindow.closed) {
-            this._configWindow.focus()
+        const node = this.node
+        const nodeId = this.nodeId
+        if (!node || !nodeId) { return }
+
+        // Same-node window already open? Focus + reuse.
+        const existing = this._configWindows.get(nodeId)
+        if (existing && !existing.win.closed) {
+            existing.win.focus()
             return
         }
+        // Stale entry (window closed but Map not yet cleaned up by the
+        // poll). Drop the handler + timer before opening fresh.
+        if (existing) {
+            clearInterval(existing.poll)
+            window.removeEventListener('message', existing.handler)
+            this._configWindows.delete(nodeId)
+        }
 
-        const label = this.node?.label ?? 'Node'
+        const label = node.label
         const cfg = this.draft.startupConfig ?? ''
 
         const win = window.open('', '_blank', 'width=900,height=700,menubar=no,toolbar=no')
         if (!win) { return }
-        this._configWindow = win
 
         // Build the static HTML (no inline scripts / onclick — CSP blocks those)
         win.document.write(this._buildConfigEditorHtml(label, cfg))
@@ -3614,9 +3643,11 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
         btnSave?.addEventListener('click', () => {
             if (!cfgEl) { return }
-            // Post back to parent window
             if (win.opener) {
-                win.opener.postMessage({ type: 'config-save', config: cfgEl.value }, '*')
+                // Tag the save with nodeId so the parent handler routes
+                // the edit to the correct node, regardless of which node
+                // the side panel is currently viewing.
+                win.opener.postMessage({ type: 'config-save', nodeId, config: cfgEl.value }, '*')
             }
             flashStatus('Saved to topology \u2713')
         })
@@ -3630,28 +3661,35 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             }
         })
 
-        // Listen for messages from the child window
-        this._configMessageHandler = (e: MessageEvent) => {
+        // Per-window handler — only acts on messages from THIS window,
+        // and applies them to THIS window's nodeId (captured in closure).
+        // Without the source check, every open window would react to
+        // every save and overwrite each other.
+        const handler = (e: MessageEvent) => {
             if (e.source !== win) { return }
-            if (e.data?.type === 'config-save') {
-                this.draft.startupConfig = e.data.config
-                this.applyStartupConfig()
+            if (e.data?.type !== 'config-save') { return }
+            const savedConfig = String(e.data.config ?? '')
+            // Always persist to the source node, regardless of what's
+            // currently selected in the side panel. If the panel happens
+            // to be on the same node, mirror onto the draft so the UI
+            // updates immediately.
+            this.svc.updateNodeConfig(nodeId, { startupConfig: savedConfig })
+            if (this.nodeId === nodeId) {
+                this.draft.startupConfig = savedConfig
                 this.cdr.markForCheck()
             }
         }
-        window.addEventListener('message', this._configMessageHandler)
+        window.addEventListener('message', handler)
 
-        // Clean up when child window closes
-        const checkClosed = setInterval(() => {
+        const poll = setInterval(() => {
             if (win.closed) {
-                clearInterval(checkClosed)
-                if (this._configMessageHandler) {
-                    window.removeEventListener('message', this._configMessageHandler)
-                    this._configMessageHandler = null
-                }
-                this._configWindow = null
+                clearInterval(poll)
+                window.removeEventListener('message', handler)
+                this._configWindows.delete(nodeId)
             }
         }, 500)
+
+        this._configWindows.set(nodeId, { win, handler, poll })
     }
 
     private _buildConfigEditorHtml (label: string, config: string): string {
