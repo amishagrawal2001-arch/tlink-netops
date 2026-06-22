@@ -388,29 +388,11 @@ $radius:      6px;
     gap: 8px;
 }
 
-// Inner row inside the .form-row (which is column-direction). Lays out
-// the <select> and the "Match by IP / Host" button side-by-side, wrapping
-// only when the panel is narrow.
-.map-from-inv-row {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
 .map-from-inv-select {
-    flex: 1 1 220px;
-    min-width: 0;
     // Native <select> heights vary with form-input padding — pin to a
-    // single-line listbox so column-flex inheritance can't stretch it
-    // vertically.
+    // single-line listbox so column-flex inheritance on .form-row can't
+    // stretch it vertically.
     height: 30px;
-}
-
-.map-from-inv-btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
 }
 
 .map-from-inv-chip {

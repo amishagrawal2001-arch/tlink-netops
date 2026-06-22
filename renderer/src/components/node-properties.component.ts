@@ -2290,59 +2290,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.selectedInventoryHost = ''
     }
 
-    /**
-     * Look up the saved Device-Mapper inventory by the Info-tab fields:
-     *   1. Prefer mgmtIp match (split off any /prefix, case-insensitive)
-     *   2. Fall back to hostname match against draft.label
-     * On match, copy vendor / model / SSH creds onto the node draft and
-     * persist. Surfaces a small chip with the result.
-     *
-     * For the fresh-template case where the node label ("leaf1") won't
-     * exist in inventory, use the dropdown instead — picking a record
-     * routes through _applyInventoryRecord with the same field copy logic.
-     */
-    async mapFromInventory (): Promise<void> {
-        if (!this.nodeId) { return }
-        this._inventoryCache = null
-        await this._ensureInventoryLoaded()
-        type InvRec = import('../services/inventory-creds').InventoryRecord
-        const inv: InvRec[] = this._inventoryCache ?? []
-        if (!inv.length) {
-            this.mapFromInventoryMsg = { ok: false, text: 'Inventory is empty — add devices via Device Mapper first.' }
-            this.cdr.markForCheck()
-            return
-        }
-
-        const mgmtIp = (this.draft.mgmtIp ?? '').split('/')[0].trim().toLowerCase()
-        const label = (this.draft.label ?? this.node?.label ?? '').trim().toLowerCase()
-
-        let match: InvRec | undefined
-        let matchedBy: 'mgmtIp' | 'hostname' | undefined
-        if (mgmtIp) {
-            match = inv.find(d => (d.mgmtIp ?? '').split('/')[0].trim().toLowerCase() === mgmtIp)
-            if (match) { matchedBy = 'mgmtIp' }
-        }
-        if (!match && label) {
-            match = inv.find(d => (d.hostname ?? '').trim().toLowerCase() === label)
-            if (match) { matchedBy = 'hostname' }
-        }
-
-        if (!match || !matchedBy) {
-            const tried = [mgmtIp && `mgmtIp=${mgmtIp}`, label && `hostname=${label}`].filter(Boolean).join(', ')
-            this.mapFromInventoryMsg = {
-                ok: false,
-                text: tried
-                    ? `No inventory match for ${tried}. Pick from the dropdown below, or add this device to inventory via Device Mapper.`
-                    : 'Enter a Mgmt IP / hostname or pick from the dropdown below.',
-            }
-            this.cdr.markForCheck()
-            return
-        }
-
-        this._applyInventoryRecord(match, matchedBy)
-    }
-
-    /** Common path: write an inventory record onto the node + draft. */
+    /** Write an inventory record onto the node + draft. Shared by the
+     *  dropdown picker (current entry point) and any future typed-lookup
+     *  callers — the field-copy logic and persistence side-effects live
+     *  in one place so changes stay consistent. */
     private _applyInventoryRecord (
         match: import('../services/inventory-creds').InventoryRecord,
         matchedBy: 'mgmtIp' | 'hostname',
