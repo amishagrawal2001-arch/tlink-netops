@@ -118,6 +118,14 @@ export interface VendorConfigContext {
     // EVPN-VXLAN overlay context
     overlayEnabled?: boolean
     overlayNeighbors?: string[]       // spine loopbacks (for leaf) or leaf loopbacks (for spine)
+    /** Cross-domain T5 stitching neighbors for the `dci-overlay` BGP group.
+     *  Only populated on iGW nodes (those in a VRF's interconnectNodes).
+     *  Each entry is {ip: remote iGW loopback, asn: remote iGW AS, label}.
+     *  Emitted as eBGP multihop ttl 10 + family evpn signaling +
+     *  domain-path-id { send; receive; } per the customer T5-stitching
+     *  sample doc.
+     */
+    dciOverlayNeighbors?: Array<{ ip: string; asn: number; label?: string }>
     vniMappings?: VniMapping[]
     vtepSourceIp?: string
     nodeRole?: string
@@ -2374,6 +2382,52 @@ function expandRdPlaceholders (
         .replace(/<loopback>/g, primary)
 }
 
+/**
+ * Emit the `dci-overlay` BGP group on iGW nodes — eBGP multihop EVPN
+ * sessions to iGW counterparts in OTHER domains for T5 NLRI re-origination
+ * across the DCI backbone. Matches the customer T5-stitching sample doc:
+ *
+ *   set protocols bgp group dci-overlay type external
+ *   set protocols bgp group dci-overlay multihop ttl 10
+ *   set protocols bgp group dci-overlay local-address <my lo0>
+ *   set protocols bgp group dci-overlay family evpn signaling
+ *   set protocols bgp group dci-overlay multipath multiple-as
+ *   set protocols bgp group dci-overlay domain-path-id send
+ *   set protocols bgp group dci-overlay domain-path-id receive
+ *   set protocols bgp group dci-overlay neighbor <remote lo0> peer-as <remote AS>
+ *   set protocols bgp group dci-overlay neighbor <remote lo0> description "..."
+ *   ...
+ *
+ * No-op when ctx.dciOverlayNeighbors is empty (e.g. on leaves, on iGWs
+ * with no remote-DC peers configured, or on non-T5 fabrics).
+ */
+function emitJunosDciOverlay (ctx: VendorConfigContext): string[] {
+    const lines: string[] = []
+    const peers = ctx.dciOverlayNeighbors ?? []
+    if (!peers.length) { return lines }
+    const localAddr = (ctx.loopbackIp ?? '').split('/')[0]
+    if (!localAddr) { return lines }
+    lines.push('')
+    lines.push('# DCI overlay — eBGP multihop EVPN to remote-DC iGWs (T5 stitching)')
+    lines.push('set protocols bgp group dci-overlay type external')
+    lines.push('set protocols bgp group dci-overlay multihop ttl 10')
+    lines.push(`set protocols bgp group dci-overlay local-address ${localAddr}`)
+    lines.push('set protocols bgp group dci-overlay family evpn signaling')
+    lines.push('set protocols bgp group dci-overlay multipath multiple-as')
+    // domain-path-id { send; receive; } — per the customer sample doc,
+    // this enables D_PATH tagging on outbound and validation on inbound
+    // so iGWs can drop routes that loop back through their own domain.
+    lines.push('set protocols bgp group dci-overlay domain-path-id send')
+    lines.push('set protocols bgp group dci-overlay domain-path-id receive')
+    for (const p of peers) {
+        lines.push(`set protocols bgp group dci-overlay neighbor ${p.ip} peer-as ${p.asn}`)
+        if (p.label) {
+            lines.push(`set protocols bgp group dci-overlay neighbor ${p.ip} description "${p.label}"`)
+        }
+    }
+    return lines
+}
+
 function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
     const lines: string[] = []
     const myIndex = ctx.nodeIndex
@@ -3133,6 +3187,11 @@ export function buildVendorStartupConfig (
 
         lines.push(...emitBgpUnderlay('juniper', ctx))
         lines.push(...emitEvpnOverlay('juniper', ctx))
+        // dci-overlay BGP group — emits ONLY on iGW nodes that have cross-
+        // domain peers (computed by _regenerateConfigs based on
+        // VrfDefinition.interconnectNodes + per-VRF domainId). No-op
+        // otherwise.
+        lines.push(...emitJunosDciOverlay(ctx))
         // Explicit T5↔T5 VRFs (RLI 52387). Emitted AFTER emitEvpnOverlay so
         // the template-declared VRFs in ctx.vrfs[] take precedence over the
         // auto-generated EVPN-VRF stanza inside emitEvpnOverlay when both

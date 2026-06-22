@@ -2594,6 +2594,12 @@ export class TopologyService {
                 vrfs: (topo as any).vrfs,
                 policies: (topo as any).policies,
                 esiLags: (topo as any).esiLags,
+                // dci-overlay neighbors: cross-domain iGW peers for eBGP
+                // multihop EVPN signaling. Populated only on iGW nodes (nodes
+                // listed in any VRF's interconnectNodes). Pairs this iGW with
+                // iGWs in OTHER domains (different VRF.domainId) so each side
+                // can re-originate T5 NLRI across the DCI backbone.
+                dciOverlayNeighbors: this._computeDciOverlayNeighbors(nodeIdx, topo),
             }
 
             // Skip regeneration for nodes with pulled/manual configs unless forced by explicit user action
@@ -2731,6 +2737,53 @@ export class TopologyService {
     }
 
     // ── Private ────────────────────────────────────────────────────────────
+
+    /** Compute the dci-overlay neighbor list for an iGW node — remote iGWs
+     *  in OTHER domains it should peer with via eBGP multihop for EVPN T5
+     *  re-origination. Returns [] for non-iGW nodes. */
+    private _computeDciOverlayNeighbors (
+        nodeIdx: number,
+        topo: Topology,
+    ): Array<{ ip: string; asn: number; label?: string }> {
+        const vrfs = (topo as any).vrfs as any[] | undefined
+        if (!vrfs?.length) { return [] }
+
+        // Is the current node in ANY VRF's interconnectNodes? If not, it's
+        // not an iGW — return empty list. iGW status drives the dci-overlay
+        // group emit.
+        const isIgw = vrfs.some(v => Array.isArray(v.interconnectNodes) && v.interconnectNodes.includes(nodeIdx))
+        if (!isIgw) { return [] }
+
+        // Domains the current node participates in (via VRFs it's a member of).
+        const myDomainIds = new Set<string>()
+        for (const v of vrfs) {
+            if (!v.memberNodes?.includes(nodeIdx)) { continue }
+            if (v.domainId) { myDomainIds.add(v.domainId) }
+        }
+
+        // Remote iGWs = nodes in interconnectNodes of any VRF that's in a
+        // DIFFERENT domain than ours. Dedup by node index since the same
+        // remote iGW may appear in multiple VRFs.
+        const remoteIgwIndices = new Set<number>()
+        for (const v of vrfs) {
+            if (!v.domainId || myDomainIds.has(v.domainId)) { continue }
+            for (const idx of (v.interconnectNodes ?? [])) {
+                if (idx !== nodeIdx) { remoteIgwIndices.add(idx) }
+            }
+        }
+
+        // Resolve each remote iGW index to its loopback + AS.
+        const out: Array<{ ip: string; asn: number; label?: string }> = []
+        for (const idx of remoteIgwIndices) {
+            const n = topo.nodes[idx]
+            if (!n) { continue }
+            const loop = n.loopbackIp?.split('/')[0]
+            if (!loop) { continue }
+            if (n.asn == null) { continue }
+            out.push({ ip: loop, asn: n.asn, label: n.label })
+        }
+        return out
+    }
 
     private _patchNode (id: string, changes: Partial<TopologyNode>): void {
         this._patch({
