@@ -4661,21 +4661,23 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (DCI)' },
                 ],
             },
-            // 6,7: DC-B leaves
+            // 6,7: DC-B leaves — DIFFERENT subnet than DC-A (T5 stitching
+            // advertises each domain's prefix across; same subnet on both
+            // sides would create a routing loop).
             {
                 type: 'switch', label: 'dcB-leaf1', x: 600, y: 240,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
                 mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.0.11/32',
                 asn: 4200001101, role: 'leaf',
-                description: 'DC-B leaf 1 — tenant-a subnet 192.168.101.0/24 (stretched from DC-A via T5).',
+                description: 'DC-B leaf 1 — tenant-a subnet 192.168.201.0/24 (locally distinct from DC-A; T5 advertises 192.168.101.0/24 in from DC-A and 192.168.201.0/24 out to DC-A).',
                 vlans: [
                     { id: 10, name: 'MGMT' },
-                    { id: 101, name: 'tenant-a' },
+                    { id: 201, name: 'tenant-a' },
                 ],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
-                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 201 },
                 ],
             },
             {
@@ -4686,23 +4688,23 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 description: 'DC-B leaf 2.',
                 vlans: [
                     { id: 10, name: 'MGMT' },
-                    { id: 101, name: 'tenant-a' },
+                    { id: 201, name: 'tenant-a' },
                 ],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
-                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 201 },
                 ],
             },
-            // 8-11: hosts (2 per DC)
+            // 8-11: hosts (2 per DC) — distinct subnets per domain
             { type: 'server', label: 'dcA-host1', x: 100, y: 400,
                 ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.10/24' }] },
             { type: 'server', label: 'dcA-host2', x: 480, y: 400,
                 ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.11/24' }] },
             { type: 'server', label: 'dcB-host1', x: 600, y: 400,
-                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.12/24' }] },
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.201.10/24' }] },
             { type: 'server', label: 'dcB-host2', x: 980, y: 400,
-                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.13/24' }] },
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.201.11/24' }] },
         ],
         links: [
             // DC-A spine ↔ leaf (full mesh)
@@ -4748,7 +4750,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 },
                 description: 'DC-A side of T5-Tenant-A. iGWs re-originate prefixes onto interco vni 80101 with shared RT target:111:111.',
             },
-            // T5-Tenant-A in DC-B — domain-id 65000:3:evpn, DC-side RT 65102:300001 (different prefix per domain)
+            // T5-Tenant-A in DC-B — domain-id 65000:3:evpn, DC-side RT 65102:300001,
+            // binds local DC-B VLAN 201 (subnet 192.168.201.0/24) into the VRF.
             {
                 id: 't5-tenant-a-dcB', name: 'T5-Tenant-A', instanceType: 'vrf',
                 routingVni: 70101,
@@ -4757,7 +4760,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 domainId: '65000:3:evpn',
                 memberNodes: [4, 5, 6, 7],            // both DC-B iGWs + both DC-B leaves
                 interconnectNodes: [4, 5],            // only iGWs re-originate
-                vlans: [101],
+                vlans: [201],                         // DC-B uses VLAN 201 (192.168.201.0/24)
                 exportPolicy: 't5-export',
                 interconnect: {
                     routingVni: 80101,
@@ -4765,7 +4768,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     routeDistinguisher: '<loopback1>:2',
                     domainId: '65000:2:evpn-dci',
                 },
-                description: 'DC-B side of T5-Tenant-A. Same tenant, separate VRF entry because per-domain RT differs (modelling: VrfDefinition.vrfTarget is one value, so two entries — one per domain — needed for per-domain unique RTs).',
+                description: 'DC-B side of T5-Tenant-A. Same tenant name; separate VrfDefinition entry because per-domain RT + local VLAN differ. iGWs export 192.168.201.0/24 with interco RT target:111:111, import 192.168.101.0/24 from DC-A.',
             },
         ],
         policies: [
