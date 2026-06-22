@@ -17644,11 +17644,15 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
     {
         id: 'svc-evpn-vxlan',
         name: 'EVPN-VXLAN DC Fabric',
-        description: 'Leaf-spine fabric with VXLAN overlay. Spine↔Leaf trunks carry all VLANs; leaf access ports serve tenants.',
+        description: 'Leaf-spine fabric with EVPN-VXLAN overlay using modern MAC-VRF instances. L2-only (no IRB) — pick ERB or CRB if you need inter-VLAN routing.',
         icon: '🔷',
         category: 'datacenter',
         vlanTemplateId: 'dc-leaf-spine',
         overlayEnabled: true,
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
+        ibgpScope: 'all',
+        overlayProtocol: 'ibgp-fullmesh',
         portRules: [
             { roles: ['spine', 'super-spine'],        scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['leaf', 'border-leaf'],         scope: 'uplinks',       vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
