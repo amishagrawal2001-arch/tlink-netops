@@ -1,6 +1,6 @@
 import {
     ChangeDetectionStrategy, ChangeDetectorRef,
-    Component, EventEmitter, HostListener, Input, OnInit, Output,
+    Component, EventEmitter, HostListener, Output,
 } from '@angular/core'
 import { TopologyService } from '../services/topology.service'
 import {
@@ -44,30 +44,9 @@ interface UILinkRule extends BuilderLinkRule {
     styleUrls: ['./topology-builder.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TopologyBuilderComponent implements OnInit {
+export class TopologyBuilderComponent {
 
     @Output() closed = new EventEmitter<void>()
-    /** True when the builder is rendered as a standalone OS window (loaded via
-     *  index.html?mode=builder). In that mode the build/cancel path goes over
-     *  IPC instead of in-process; the overlay/modal chrome is replaced with
-     *  full-window styling; the drag-handle is removed (the OS title bar
-     *  handles dragging). */
-    @Input() standalone = false
-
-    ngOnInit (): void {
-        // In standalone mode, parse query params for context (current
-        // topology's node count + name) so the "replace existing topology?"
-        // confirmation can show the right text even though we don't share
-        // a TopologyService instance with the main window.
-        if (!this.standalone) { return }
-        const params = new URLSearchParams(window.location.search)
-        const n = Number(params.get('nodeCount') ?? '0')
-        if (Number.isFinite(n)) { this._standaloneSpawningNodeCount = n }
-        const name = params.get('topoName') ?? ''
-        if (name) { this._standaloneSpawningTopoName = name }
-    }
-    private _standaloneSpawningNodeCount = 0
-    private _standaloneSpawningTopoName = ''
 
     step: 1 | 2 | 3 | 4 = 1
     private _nextId = 1
@@ -209,15 +188,6 @@ export class TopologyBuilderComponent implements OnInit {
     /** Inline transform string consumed by .builder-modal [style.transform]. */
     get dragTransform (): string {
         return `translate(${this.dragX}px, ${this.dragY}px)`
-    }
-
-    /** Header mousedown wrapper — drag is in-page-modal only. Standalone
-     *  mode uses the OS title bar so this no-ops there. Wrapped (instead of
-     *  conditional pug binding) because Angular template syntax can't
-     *  short-circuit an event-handler call cleanly. */
-    onHeaderMouseDown (event: MouseEvent): void {
-        if (this.standalone) { return }
-        this.onDragStart(event)
     }
 
     onDragStart (event: MouseEvent): void {
@@ -435,36 +405,11 @@ export class TopologyBuilderComponent implements OnInit {
         const config = this._assembleConfig()
         if (!config) { return }
 
-        // ── Standalone (separate-window) path ─────────────────────────────
-        // The builder window doesn't share a TopologyService instance with
-        // the spawning main window. Send the BuilderConfig over IPC; main
-        // forwards it back to the parent webContents which applies it via
-        // its own TopologyService. Then close this window.
-        if (this.standalone) {
-            const existingCount = this._standaloneSpawningNodeCount
-            if (existingCount > 0) {
-                const name = this._standaloneSpawningTopoName || 'current topology'
-                if (!confirm(`Replace "${name}" (${existingCount} nodes) with "${this.topoName}"?`)) { return }
-            }
-            try {
-                const api = (window as any).netopsAPI
-                if (api?.submitBuilderConfig) {
-                    api.submitBuilderConfig(config)
-                } else {
-                    this.buildError = 'IPC bridge unavailable — cannot submit build'
-                    this.cdr.markForCheck()
-                }
-            } catch (err) {
-                this.buildError = (err as Error).message ?? 'Build failed'
-                this.cdr.markForCheck()
-            }
-            return
-        }
-
-        // ── In-process path ──────────────────────────────────────────────
+        // warn before replacing
         if (this.svc.topology.nodes.length > 0) {
             if (!confirm(`Replace current topology with "${this.topoName}"?`)) { return }
         }
+
         try {
             this.svc.buildCustomTopology(config)
             this.closed.emit()

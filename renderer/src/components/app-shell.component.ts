@@ -18,9 +18,6 @@ export class AppShellComponent implements AfterViewInit {
 
     /** True when window opened with ?mode=help — renders HelpViewComponent only */
     isHelpMode = false
-    /** True when window opened with ?mode=builder — renders standalone
-     *  TopologyBuilderComponent only (no tabs, no canvas). */
-    isBuilderMode = false
 
     constructor (
         public tabMgr: TabManagerService,
@@ -29,11 +26,10 @@ export class AppShellComponent implements AfterViewInit {
     ) {
         const params = new URLSearchParams(window.location.search)
         this.isHelpMode = params.get('mode') === 'help'
-        this.isBuilderMode = params.get('mode') === 'builder'
     }
 
     ngAfterViewInit (): void {
-        if (this.isHelpMode || this.isBuilderMode) { return }   // no tabs needed in these mode-windows
+        if (this.isHelpMode) { return }   // no tabs needed in help window
 
         this.tabMgr.init(this.tabHost, this.injector)
 
@@ -63,12 +59,4 @@ export class AppShellComponent implements AfterViewInit {
     }
 
     onTabTearOut (id: string): void { this.tabMgr.tearOutTab(id) }
-
-    /** Builder window's standalone close — IPC has already told main to
-     *  close the BrowserWindow, but we also tell the window to dismiss
-     *  itself in case. window.close() is the right Electron API here. */
-    onBuilderStandaloneClose (): void {
-        try { (window as any).netopsAPI?.cancelBuilder?.() } catch { /* ignore */ }
-        try { window.close() } catch { /* ignore */ }
-    }
 }

@@ -1,23 +1,22 @@
-.builder-overlay([class.builder-standalone]='standalone')
+.builder-overlay
   //- Stop click propagation so any click inside the modal stays inside.
-  //- The overlay no longer closes the dialog on click — Electron loses focus
+  //- The overlay does NOT close the dialog on click — Electron loses focus
   //- when the user alt-tabs away, and clicking back on the app would
   //- otherwise register as an overlay click and dismiss the wizard.
   //- Close via the ✕ button, Cancel, or Escape (handled by close()).
   .builder-modal(
-    [style.transform]='standalone ? null : dragTransform',
+    [style.transform]='dragTransform',
     (click)='$event.stopPropagation()'
   )
     //- ── Header ───────────────────────────────────────────────────────────
-    //- Drag handle on in-page modal; standalone mode uses the OS title bar.
-    .builder-header(
-      [class.builder-drag-handle]='!standalone',
-      (mousedown)='onHeaderMouseDown($event)'
+    //- Drag handle — mousedown starts a drag; mousemove/up at document level.
+    .builder-header.builder-drag-handle(
+      (mousedown)='onDragStart($event)'
     )
       .builder-title
         span.builder-title-icon ⬡
         span Topology Builder
-      button.builder-close-btn(*ngIf='!standalone', type='button', title='Close', (click)='close()') ✕
+      button.builder-close-btn(type='button', title='Close', (click)='close()') ✕
 
     .builder-subtitle Build a custom topology with roles, links, and auto-addressing.
 

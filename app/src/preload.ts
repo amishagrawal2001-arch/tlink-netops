@@ -53,20 +53,6 @@ contextBridge.exposeInMainWorld('netopsAPI', {
         ipcRenderer.invoke('open-help-window'),
     closeHelpWindow: () =>
         ipcRenderer.invoke('close-help-window'),
-
-    // ── Topology Builder — separate OS window ─────────────────────────────
-    openBuilderWindow: (opts: { currentNodeCount?: number; currentTopologyName?: string }) =>
-        ipcRenderer.invoke('open-builder-window', opts),
-    submitBuilderConfig: (config: unknown) =>
-        ipcRenderer.send('builder-config-submitted', config),
-    cancelBuilder: () =>
-        ipcRenderer.send('builder-cancelled'),
-    onBuilderResult: (callback: (config: unknown) => void) => {
-        const handler = (_event: unknown, config: unknown): void => callback(config)
-        ipcRenderer.on('builder-result', handler as any)
-        // Return an unsubscribe so the renderer can clean up on destroy.
-        return () => ipcRenderer.removeListener('builder-result', handler as any)
-    },
     saveWorkspace: (json: string, name: string) =>
         ipcRenderer.invoke('save-workspace', json, name),
     saveWorkspaceDirect: (json: string, filePath: string) =>

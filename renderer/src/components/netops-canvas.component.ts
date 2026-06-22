@@ -6027,40 +6027,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     openTemplates (): void { this.showTemplates = true; this.cdr.markForCheck() }
     closeTemplates (): void { this.showTemplates = false; this.cdr.markForCheck() }
-    /** Open the Topology Builder as a separate OS window so the operator
-     *  can drag it to another monitor and switch focus without dismissing
-     *  in-progress form state. Falls back to the in-page modal when the
-     *  IPC bridge is unavailable (browser-only renderer / tests). */
-    openBuilder (): void {
-        const api = (window as any).netopsAPI
-        if (api?.openBuilderWindow) {
-            // Lazily register the result listener once — subsequent opens
-            // reuse the same callback. The listener applies the assembled
-            // BuilderConfig via this svc, which is the same instance the
-            // canvas + every other widget reads from.
-            if (!this._builderResultUnsub && api.onBuilderResult) {
-                this._builderResultUnsub = api.onBuilderResult((config: any) => {
-                    if (!config) { return }
-                    try {
-                        this.svc.buildCustomTopology(config)
-                    } catch (err) {
-                        this.statusMsg = `Build failed: ${(err as Error).message}`
-                    }
-                    this.cdr.markForCheck()
-                })
-            }
-            api.openBuilderWindow({
-                currentNodeCount: this.svc.topology.nodes.length,
-                currentTopologyName: this.svc.topology.name || '',
-            })
-            return
-        }
-        // Fallback for non-Electron renderers — open in-page modal.
-        this.showBuilder = true
-        this.cdr.markForCheck()
-    }
+    openBuilder (): void { this.showBuilder = true; this.cdr.markForCheck() }
     closeBuilder (): void { this.showBuilder = false; this.cdr.markForCheck() }
-    private _builderResultUnsub: (() => void) | null = null
     toggleIpVisibility (): void { this.showIpLabels = !this.showIpLabels; this.cdr.markForCheck() }
     toggleVlanView (): void {
         this.showVlanView = !this.showVlanView
