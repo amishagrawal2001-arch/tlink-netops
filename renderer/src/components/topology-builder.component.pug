@@ -1,7 +1,19 @@
-.builder-overlay((click)='close()')
-  .builder-modal((click)='$event.stopPropagation()')
+.builder-overlay
+  //- Stop click propagation so any click inside the modal stays inside.
+  //- The overlay no longer closes the dialog on click — Electron loses focus
+  //- when the user alt-tabs away, and clicking back on the app would
+  //- otherwise register as an overlay click and dismiss the wizard.
+  //- Close via the ✕ button, Cancel, or Escape (handled by close()).
+  .builder-modal(
+    [style.transform]='dragTransform',
+    (click)='$event.stopPropagation()'
+  )
     //- ── Header ───────────────────────────────────────────────────────────
-    .builder-header
+    //- Drag handle — mousedown on the header starts a drag; mousemove/up
+    //- attach at document level via host listeners.
+    .builder-header.builder-drag-handle(
+      (mousedown)='onDragStart($event)'
+    )
       .builder-title
         span.builder-title-icon ⬡
         span Topology Builder

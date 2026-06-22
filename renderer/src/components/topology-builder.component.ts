@@ -1,6 +1,6 @@
 import {
     ChangeDetectionStrategy, ChangeDetectorRef,
-    Component, EventEmitter, Output,
+    Component, EventEmitter, HostListener, Output,
 } from '@angular/core'
 import { TopologyService } from '../services/topology.service'
 import {
@@ -174,6 +174,58 @@ export class TopologyBuilderComponent {
     }
 
     close (): void { this.closed.emit() }
+
+    // ── Drag-to-move (modal header is the drag handle) ──────────────────────
+    /** Current x/y offset applied via CSS transform. Resets to 0/0 on close. */
+    dragX = 0
+    dragY = 0
+    private _dragging = false
+    private _dragStartX = 0
+    private _dragStartY = 0
+    private _dragOriginX = 0
+    private _dragOriginY = 0
+
+    /** Inline transform string consumed by .builder-modal [style.transform]. */
+    get dragTransform (): string {
+        return `translate(${this.dragX}px, ${this.dragY}px)`
+    }
+
+    onDragStart (event: MouseEvent): void {
+        // Skip drag if the user clicked the close button or any other
+        // interactive element inside the header (we don't want to swallow
+        // a button click as the start of a drag).
+        const target = event.target as HTMLElement
+        if (target.closest('button')) { return }
+        this._dragging = true
+        this._dragStartX = event.clientX
+        this._dragStartY = event.clientY
+        this._dragOriginX = this.dragX
+        this._dragOriginY = this.dragY
+        event.preventDefault()
+    }
+
+    @HostListener('document:mousemove', ['$event'])
+    onDragMove (event: MouseEvent): void {
+        if (!this._dragging) { return }
+        this.dragX = this._dragOriginX + (event.clientX - this._dragStartX)
+        this.dragY = this._dragOriginY + (event.clientY - this._dragStartY)
+        this.cdr.markForCheck()
+    }
+
+    @HostListener('document:mouseup')
+    onDragEnd (): void {
+        if (this._dragging) {
+            this._dragging = false
+            this.cdr.markForCheck()
+        }
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscape (): void {
+        // Restore the historical Escape-to-close affordance now that
+        // overlay-click no longer dismisses the dialog.
+        this.close()
+    }
 
     // ── Step 1: Group management ─────────────────────────────────────────────
 

@@ -39,6 +39,12 @@ $radius:    10px;
     flex-shrink: 0;
 }
 
+// Drag affordance — header acts as the move handle.
+.builder-drag-handle {
+    cursor: move;
+    user-select: none;
+}
+
 .builder-title {
     display: flex;
     align-items: center;
