@@ -595,10 +595,13 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.stagingBannerLogin         = ns.banner?.login ?? ''
         this.stagingMsg                 = ''
         // Reset Map-from-Inventory state — previous node's result is stale.
+        // Reset must be paired with a markForCheck (or run before the next
+        // CD cycle naturally finds it) so the native <select>'s DOM value
+        // gets reconciled to '' before any sibling interaction can re-fire
+        // ngModelChange with the previous pick. refreshInventoryOptions
+        // already markForChecks, which covers it for OnPush.
         this.mapFromInventoryMsg        = null
         this.selectedInventoryHost      = ''
-        // Pre-populate the inventory dropdown so it's clickable on first
-        // interaction without waiting for refreshInventoryOptions to land.
         this.refreshInventoryOptions()
 
         // Auto-fetch host interfaces when selecting a host port node
@@ -2274,10 +2277,25 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     /** Dropdown pick handler — finds the chosen inventory record by
-     *  hostname (the option's value) and applies it to the node. */
+     *  hostname (the option's value) and applies it to the node.
+     *
+     *  Captures `this.nodeId` synchronously up front so the async
+     *  inventory load can't race with a node switch — without this,
+     *  picking device X on node A then immediately clicking node B would
+     *  cause _applyInventoryRecord to read the post-switch `this.nodeId`
+     *  and patch node B with device X instead.
+     *
+     *  After applying, programmatically reset the bound model AND flush
+     *  change detection so the native <select>'s DOM value reconciles to
+     *  ''. If we skip the flush, the DOM keeps showing the picked option
+     *  and Angular's next CD cycle on a sibling node can re-fire
+     *  ngModelChange with the stale value — silently re-mapping every
+     *  node visited after to the last-picked device. */
     async onInventoryDropdownChange (hostname: string): Promise<void> {
         this.selectedInventoryHost = hostname
         if (!hostname) { return }
+        const targetNodeId = this.nodeId  // snapshot — survives the await
+        if (!targetNodeId) { return }
         await this._ensureInventoryLoaded()
         const rec = (this._inventoryCache ?? []).find(d => (d.hostname ?? '') === hostname)
         if (!rec) {
@@ -2285,20 +2303,29 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             this.cdr.markForCheck()
             return
         }
-        this._applyInventoryRecord(rec, 'hostname')
-        // Clear the dropdown so the next open starts fresh.
+        // If the user switched nodes during the await, the side panel
+        // is now showing a different node — abort to avoid patching the
+        // wrong one. (The user's pick is dropped; they can re-pick on
+        // the original node.)
+        if (this.nodeId !== targetNodeId) {
+            this.selectedInventoryHost = ''
+            this.cdr.markForCheck()
+            return
+        }
+        this._applyInventoryRecord(rec, 'hostname', targetNodeId)
+        // Clear the dropdown AND flush so the DOM <select> resets.
         this.selectedInventoryHost = ''
+        this.cdr.markForCheck()
     }
 
-    /** Write an inventory record onto the node + draft. Shared by the
-     *  dropdown picker (current entry point) and any future typed-lookup
-     *  callers — the field-copy logic and persistence side-effects live
-     *  in one place so changes stay consistent. */
+    /** Write an inventory record onto a specific node + the local draft.
+     *  Takes nodeId explicitly so the caller controls which node is
+     *  patched — avoids reading `this.nodeId` after an async gap. */
     private _applyInventoryRecord (
         match: import('../services/inventory-creds').InventoryRecord,
         matchedBy: 'mgmtIp' | 'hostname',
+        targetNodeId: string,
     ): void {
-        if (!this.nodeId) { return }
         const mgmtIpRaw = (this.draft.mgmtIp ?? '').split('/')[0].trim()
 
         // Keep existing node values when the inventory entry has nothing
@@ -2309,10 +2336,6 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             mappedBy: matchedBy,
         }
         const incomingIp = (match.mgmtIp ?? '').split('/')[0].trim()
-        // When the user picked from the dropdown, mgmtIp on the node may be
-        // empty or different — adopt the inventory's mgmtIp in that case.
-        // When mgmtIp was the lookup key, the user's typed value already
-        // matches so we don't overwrite it.
         if (incomingIp && !mgmtIpRaw) { patch.mgmtIp = incomingIp }
         if (match.vendor)          { patch.vendor = match.vendor }
         if (match.model)           { patch.model = match.model }
@@ -2321,9 +2344,14 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         if (match.serialNumber)    { patch.serialNumber = match.serialNumber }
         if (match.sourceId)        { patch.sourceId = match.sourceId }
 
-        Object.assign(this.draft, patch)
-        if (match.sshPassword) { this.sshPassword = match.sshPassword }
-        this.svc.updateNodeConfig(this.nodeId, patch)
+        // Only mirror onto the visible draft if the panel is still on
+        // the same node we're patching — otherwise we'd leak this
+        // record's fields onto another node's draft.
+        if (this.nodeId === targetNodeId) {
+            Object.assign(this.draft, patch)
+            if (match.sshPassword) { this.sshPassword = match.sshPassword }
+        }
+        this.svc.updateNodeConfig(targetNodeId, patch)
         this.svc.regenerateConfigs()
 
         this.mapFromInventoryMsg = {
