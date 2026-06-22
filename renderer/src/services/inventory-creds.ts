@@ -14,13 +14,20 @@
 
 import { TopologyNode } from '../api/interfaces'
 
-/** Shape of an entry in the persisted inventory. We only depend on these
- *  fields — anything else (vendor, model, interfaces, …) is ignored here. */
+/** Shape of an entry in the persisted inventory.
+ *  The credential resolver only reads hostname / mgmtIp / sshUsername /
+ *  sshPassword, but the Device Mapper writes vendor / model / serial too —
+ *  expose them as optional so the Info-tab "Map from Inventory" action can
+ *  copy them onto a node in one click. */
 export interface InventoryRecord {
     hostname: string
     mgmtIp?: string
     sshUsername?: string
     sshPassword?: string
+    vendor?: string
+    model?: string
+    serialNumber?: string
+    sourceId?: string
 }
 
 export interface ResolvedSshCreds {

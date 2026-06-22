@@ -594,6 +594,8 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.stagingSnmpLocation        = ns.snmp?.location ?? ''
         this.stagingBannerLogin         = ns.banner?.login ?? ''
         this.stagingMsg                 = ''
+        // Reset Map-from-Inventory chip — previous node's result is stale.
+        this.mapFromInventoryMsg        = null
 
         // Auto-fetch host interfaces when selecting a host port node
         if (this.node.type === 'host' && !this.hostInterfaces.length) {
@@ -2221,6 +2223,91 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     applySshPassword (): void {
         if (!this.nodeId) { return }
         this.svc.updateNodeConfig(this.nodeId, { sshPassword: this.sshPassword })
+    }
+
+    /** Status pill for the "Map from Inventory" button — null = idle, else
+     *  a short {ok, text} the template renders as a small chip next to the
+     *  button. Cleared on the next click or node change. */
+    mapFromInventoryMsg: { ok: boolean; text: string } | null = null
+
+    /**
+     * Map this node to a saved Device-Mapper inventory record using whatever
+     * is in the Info-tab fields right now:
+     *   1. Prefer mgmtIp match (split off any /prefix, case-insensitive)
+     *   2. Fall back to hostname match against draft.label
+     * On match, copy vendor / model / SSH creds onto the node draft and
+     * persist. Mirrors the Device Mapper's "Apply Mapping" output so the two
+     * paths stay in sync. Surfaces a small chip with the result.
+     */
+    async mapFromInventory (): Promise<void> {
+        if (!this.nodeId) { return }
+        // Force a fresh inventory read — the cache may be stale relative to
+        // a Device-Mapper edit made in this same session.
+        this._inventoryCache = null
+        await this._ensureInventoryLoaded()
+        type InvRec = import('../services/inventory-creds').InventoryRecord
+        const inv: InvRec[] = this._inventoryCache ?? []
+        if (!inv.length) {
+            this.mapFromInventoryMsg = { ok: false, text: 'Inventory is empty — add devices via Device Mapper first.' }
+            this.cdr.markForCheck()
+            return
+        }
+
+        const mgmtIp = (this.draft.mgmtIp ?? '').split('/')[0].trim().toLowerCase()
+        const label = (this.draft.label ?? this.node?.label ?? '').trim().toLowerCase()
+
+        let match: InvRec | undefined
+        let matchedBy: 'mgmtIp' | 'hostname' | undefined
+        if (mgmtIp) {
+            match = inv.find(d => (d.mgmtIp ?? '').split('/')[0].trim().toLowerCase() === mgmtIp)
+            if (match) { matchedBy = 'mgmtIp' }
+        }
+        if (!match && label) {
+            match = inv.find(d => (d.hostname ?? '').trim().toLowerCase() === label)
+            if (match) { matchedBy = 'hostname' }
+        }
+
+        if (!match || !matchedBy) {
+            const tried = [mgmtIp && `mgmtIp=${mgmtIp}`, label && `hostname=${label}`].filter(Boolean).join(', ')
+            this.mapFromInventoryMsg = {
+                ok: false,
+                text: tried
+                    ? `No inventory match for ${tried}. Check Device Mapper / Inventory.`
+                    : 'Enter a Mgmt IP or hostname first, then click Map.',
+            }
+            this.cdr.markForCheck()
+            return
+        }
+
+        // Build the per-field patch. Keep existing node values when the
+        // inventory entry has nothing to offer — don't blank out a vendor
+        // the user set manually just because the CSV row was sparse.
+        const patch: Partial<TopologyNode> = {
+            mapped: true,
+            mappedBy: matchedBy,
+        }
+        const incomingIp = (match.mgmtIp ?? '').split('/')[0].trim()
+        if (incomingIp && !mgmtIp) { patch.mgmtIp = incomingIp }
+        if (match.vendor)          { patch.vendor = match.vendor }
+        if (match.model)           { patch.model = match.model }
+        if (match.sshUsername)     { patch.sshUsername = match.sshUsername }
+        if (match.sshPassword)     { patch.sshPassword = match.sshPassword }
+        if (match.serialNumber)    { patch.serialNumber = match.serialNumber }
+        if (match.sourceId)        { patch.sourceId = match.sourceId }
+
+        // Mirror onto the draft so the UI updates immediately.
+        Object.assign(this.draft, patch)
+        if (match.sshPassword) { this.sshPassword = match.sshPassword }
+        this.svc.updateNodeConfig(this.nodeId, patch)
+
+        // vendor/model can affect emitted config (vendor command map, etc.).
+        this.svc.regenerateConfigs()
+
+        this.mapFromInventoryMsg = {
+            ok: true,
+            text: `✓ Mapped to ${match.hostname || match.mgmtIp} (by ${matchedBy})`,
+        }
+        this.cdr.markForCheck()
     }
 
     private _setSshState (ok: boolean, msg: string, output = ''): void {

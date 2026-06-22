@@ -84,6 +84,21 @@
         (keydown)='onInfoKeydown($event, "mgmtIp")'
       )
 
+    //- Map from saved Device-Mapper inventory using current Mgmt IP / Host.
+    //- Lookup order: mgmtIp first, then node label as hostname. On hit,
+    //- copies vendor / model / SSH creds onto the node and persists.
+    .form-row.map-from-inv-row(*ngIf='!isHostNode && !isBridgeNode')
+      button.btn-secondary(
+        type='button',
+        title='Look up the saved Device-Mapper inventory by Mgmt IP first, then by hostname (this node\'s label). On match, copies vendor / model / SSH username / SSH password onto the node.',
+        (click)='mapFromInventory()'
+      ) 🔗 Map from Inventory
+      span.map-from-inv-chip(
+        *ngIf='mapFromInventoryMsg',
+        [class.ok]='mapFromInventoryMsg.ok',
+        [class.err]='!mapFromInventoryMsg.ok'
+      ) {{ mapFromInventoryMsg.text }}
+
     .ssh-grid(*ngIf='!isHostNode && !isBridgeNode')
       .form-row
         label.form-label SSH Username

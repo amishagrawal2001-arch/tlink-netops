@@ -388,6 +388,35 @@ $radius:      6px;
     gap: 8px;
 }
 
+.map-from-inv-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.map-from-inv-chip {
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 3px 8px;
+    border-radius: $radius;
+    border: 1px solid var(--border-panel);
+    background: var(--bg-input);
+    color: var(--text-2);
+
+    &.ok {
+        color: var(--success);
+        border-color: var(--success-40);
+        background: var(--success-8);
+    }
+
+    &.err {
+        color: var(--danger);
+        border-color: var(--danger-40);
+        background: var(--danger-8);
+    }
+}
+
 .ssh-status {
     font-size: 11px;
     line-height: 1.4;
