@@ -2746,19 +2746,26 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
     {
         id: 'jnpr-dc-spine-leaf-mini',
         name: 'Juniper Spine-Leaf Mini',
-        description: '1 QFX5130 spine + 2 QFX5120 leafs + 2 servers. eBGP underlay + EVPN-VXLAN with IRB distributed gateway.',
+        description: '1 QFX5130 spine + 2 QFX5120 leafs + 2 servers. eBGP underlay + EVPN-VXLAN with IRB distributed gateway. Dual-AS pattern: per-node underlay ASN (65001 spine, 65011/65012 leaves), shared overlayAsn=65000 so the iBGP OVERLAY group forms across the eBGP underlay via `local-as` override.',
         icon: '🌱',
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        // iBGP EVPN overlay layered on top of eBGP Clos underlay — the
+        // canonical EVPN-VXLAN shape. Without overlayProtocol set the
+        // emitter would default overlay = underlay (eBGP) and never
+        // engage the iBGP fullmesh path.
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
         irbGatewayBase: '192.168',
         vniBase: 10000,
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 340, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -2767,7 +2774,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 140, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Server-A' }, { id: 200, name: 'Server-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -2777,7 +2784,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 540, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Server-A' }, { id: 200, name: 'Server-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.3/31' },
