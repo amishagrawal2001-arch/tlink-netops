@@ -2271,10 +2271,17 @@ export class TopologyService {
                     }
                 }
 
-                // Fallback: if no rule matched (e.g. node role not in any rule),
-                // default connected ports to trunk; free ports to access only on edge roles
+                // Fallback when no profile rule matched. The old version
+                // promoted EVERY connected port to trunk-all, which silently
+                // turned a leaf's downlink to a host (access vlan X) into
+                // a trunk — wrong, hosts don't speak trunk.
+                //
+                // New rule: only fallback-trunk an uplink (peer is a higher-
+                // tier node like a spine). For downlinks to edge devices
+                // (hosts, servers, ToRs below us), preserve the existing
+                // port config so the access-vlan binding survives.
                 if (!ruleMatched && (overwrite || !port.vlanMode)) {
-                    if (isConnected) {
+                    if (isUplink) {
                         return { ...port, vlanMode: 'trunk' as const, trunkNativeVlan: 999, trunkAllowedVlans: 'all' }
                     } else if (isFree && vlans.length) {
                         // Only assign access mode on edge/leaf roles — spines and core should leave free ports unconfigured
@@ -2283,6 +2290,10 @@ export class TopologyService {
                             return { ...port, vlanMode: 'access' as const, vlan: vlans[0].id }
                         }
                     }
+                    // isDownlink (or other) → leave the port alone. The
+                    // template / earlier config decided what to bind here;
+                    // a service profile that doesn't have a leaf+downlinks
+                    // rule shouldn't be silently overwriting that choice.
                 }
 
                 return port
