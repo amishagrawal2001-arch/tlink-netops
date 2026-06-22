@@ -9,6 +9,7 @@ import {
     VLAN_TEMPLATES, VlanDefinition,
     PreviewNode, PreviewLink, PreviewTopology,
     SERVICE_PROFILES, ServiceProfile, ServicePortRule,
+    parseVlanList,
 } from '../api/interfaces'
 import { buildVendorStartupConfig, VendorConfigContext, BgpNeighbor, OspfInterface, IsisInterface } from './vendor-config-builder'
 import { renderStagingConfig, mergeStaging } from './vendor-staging-builder'
@@ -2239,6 +2240,15 @@ export class TopologyService {
                 const peerRole = portPeer.get(portKey)
                 const peerTier = peerRole != null ? (roleTier[peerRole] ?? 3) : null
 
+                // L3-routed ports (already carry an IP) are not L2 access/
+                // trunk endpoints. A service profile's port rules describe
+                // L2 intent — applying any of them on top of an IP'd port
+                // creates a dual-state mess that survives edits. Leave
+                // every L3-routed port untouched.
+                if (port.ipAddress?.trim() || port.ipv6Address?.trim()) {
+                    return port
+                }
+
                 // Determine this port's scope
                 const isUplink = isConnected && peerTier != null && peerTier < nodeTier
                 const isDownlink = isConnected && peerTier != null && peerTier > nodeTier
@@ -2262,10 +2272,22 @@ export class TopologyService {
                     // Skip if port already configured and not overwriting
                     if (!overwrite && port.vlanMode) { break }
 
+                    // For access rules, preserve the port's existing VLAN
+                    // binding when it has one. Templates that ship per-leaf
+                    // host VLANs (leaf1→101, leaf2→102, …) would otherwise
+                    // get clobbered to whatever single accessVlan the rule
+                    // names — leaving each port's description (e.g.
+                    // "host net 192.168.102.0/24") pointing at the WRONG
+                    // VLAN. The rule's accessVlan only wins when the port
+                    // has no prior VLAN to honor.
+                    const accessVlanWithPreserve = rule.vlanMode === 'access'
+                        ? (port.vlan ?? rule.accessVlan)
+                        : port.vlan
+
                     return {
                         ...port,
                         vlanMode: rule.vlanMode as 'access' | 'trunk',
-                        vlan: rule.vlanMode === 'access' ? rule.accessVlan : port.vlan,
+                        vlan: accessVlanWithPreserve,
                         trunkNativeVlan: rule.vlanMode === 'trunk' ? rule.trunkNativeVlan : port.trunkNativeVlan,
                         trunkAllowedVlans: rule.vlanMode === 'trunk' ? rule.trunkAllowedVlans : port.trunkAllowedVlans,
                     }
@@ -2487,7 +2509,53 @@ export class TopologyService {
             // CRB (asymmetric): spines are centralized gateways — need VLANs for IRB
             const isCrb = topo.irbMode === 'asymmetric'
             const stripSpineVlans = isSpineRole && topoOverlay && !isCrb
-            const nodeVlans = stripSpineVlans ? [] : (n.vlans ?? [])
+            const nodeVlansRaw = stripSpineVlans ? [] : (n.vlans ?? [])
+
+            // Filter VLANs to those THIS NODE actually serves via its ports.
+            // node.vlans tracks the fabric's full tenant VLAN set (so a
+            // service profile can broadcast the template), but each leaf
+            // should only emit MAC-VRF / IRB stanzas for VLANs it actually
+            // carries. Without this, every leaf emits extended-vni-list for
+            // every tenant VLAN and creates an anycast IRB for every tenant
+            // subnet — leaks state, fills the LFIB, and confuses the
+            // operator when they see a leaf claim IRB ownership of a subnet
+            // it has zero ports on.
+            //
+            // Spines in CRB mode keep their full node.vlans because they
+            // host the gateways — no per-port binding to anchor on.
+            const isAccessHostingNode = !isSpineRole
+            let nodeVlans = nodeVlansRaw
+            if (isAccessHostingNode && nodeVlansRaw.length && n.ports?.length) {
+                const usedVlanIds = new Set<number>()
+                for (const port of n.ports) {
+                    if (port.vlanMode === 'access' && port.vlan != null) {
+                        usedVlanIds.add(port.vlan)
+                    } else if (port.vlanMode === 'trunk') {
+                        if (port.trunkNativeVlan != null) {
+                            usedVlanIds.add(port.trunkNativeVlan)
+                        }
+                        const allowed = port.trunkAllowedVlans?.trim()
+                        if (allowed && allowed.toLowerCase() !== 'all') {
+                            try {
+                                for (const id of parseVlanList(allowed)) {
+                                    usedVlanIds.add(id)
+                                }
+                            } catch { /* ignore malformed lists */ }
+                        } else if (allowed?.toLowerCase() === 'all') {
+                            // Trunk-all uplink: this port carries every VLAN
+                            // the fabric defines — preserve the full set.
+                            for (const v of nodeVlansRaw) { usedVlanIds.add(v.id) }
+                        }
+                    }
+                }
+                if (usedVlanIds.size > 0) {
+                    nodeVlans = nodeVlansRaw.filter(v => usedVlanIds.has(v.id))
+                }
+                // If no port uses any VLAN (no access/trunk bindings yet),
+                // fall through with the raw list — the node may still be in
+                // the middle of being wired up, and emitting nothing would
+                // hide a useful "this fabric has these VLANs" reference.
+            }
 
             const ctx: VendorConfigContext = {
                 nodeType: n.type,
