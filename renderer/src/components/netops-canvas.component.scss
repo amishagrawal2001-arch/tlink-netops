@@ -2703,6 +2703,64 @@ netops-3d-canvas {
   &:hover { color: var(--text) }
 }
 
+// ─── Service Profile preview (read-only summary of what Apply will do) ──
+.svc-profile-preview {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: rgba(56, 139, 253, 0.06);
+  border: 1px solid rgba(56, 139, 253, 0.25);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.svc-preview-title {
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.svc-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px 0;
+}
+.svc-preview-label {
+  flex: 0 0 90px;
+  color: var(--text-muted);
+}
+.svc-preview-value {
+  flex: 1;
+  color: var(--text);
+  word-break: break-word;
+}
+.svc-preview-vlans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.svc-vlan-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.svc-port-rule {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 1px 0;
+}
+.svc-preview-note {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 // ─── Service Profile overlay-underlay section ────────────────────────────────
 // Shown inside the Apply Service Profile dialog when the selected profile
 // enables overlayEnabled. Slightly indented so it visually nests under the

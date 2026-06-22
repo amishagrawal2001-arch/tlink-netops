@@ -11,7 +11,7 @@ import {
     Topology, TopologyNode, TopologyLink,
     NodeType, NodePort, DeviceInventoryRecord, Annotation,
     NODE_TYPE_META, NODE_W, NODE_H, AutoLoopbackSummary,
-    SERVICE_PROFILES, DEFAULT_PORTS,
+    SERVICE_PROFILES, VLAN_TEMPLATES, DEFAULT_PORTS,
     TopologyTemplate, TemplateNodeDef, TemplateLinkDef, TemplateCategory,
     DeviceVersion, DeviceAlarm, AlarmSeverity,
     PollSyncProposal, ConfigBackupEntry,
@@ -9069,6 +9069,45 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     getServiceDescription (profileId: string): string {
         return SERVICE_PROFILES.find(p => p.id === profileId)?.description ?? ''
+    }
+
+    /** Summary of what the selected profile will apply — surfaced in the
+     *  Apply Service Profile dialog so the operator can see VLAN list +
+     *  MAC-VRF + IRB choices before clicking Apply. Operator can't edit
+     *  these here (they're profile defaults); the values come from the
+     *  profile + its referenced vlanTemplateId. */
+    get serviceProfilePreview (): null | {
+        overlay: string; macVrf: string; irb: string; underlay: string;
+        vlans: { id: number; name: string }[]; portRules: string[];
+    } {
+        const id = this.serviceProfileId
+        if (!id) { return null }
+        const p = SERVICE_PROFILES.find(x => x.id === id)
+        if (!p) { return null }
+        const vt = VLAN_TEMPLATES.find(t => t.id === p.vlanTemplateId)
+        const vlans = vt ? vt.vlans.map(v => ({ id: v.id, name: v.name })) : []
+
+        const overlay = p.overlayEnabled
+            ? `EVPN-VXLAN ON (${p.overlayProtocol ?? 'auto'})` : 'OFF'
+        const macVrf = p.macVrfEnabled
+            ? `ON — ${p.macVrfServiceType ?? 'vlan-aware'}`
+            : 'OFF (legacy default-switch)'
+        const irb = p.irbEnabled
+            ? `ON — ${p.irbMode ?? 'symmetric'} (${p.irbMode === 'asymmetric' ? 'CRB — gateway on spines' : 'ERB — distributed gateway on leaves'})`
+            : 'OFF (L2-only)'
+        // Underlay isn't directly on ServiceProfile, but the "Also configure
+        // overlay underlay" sub-form picks it. Show the profile's expectation.
+        const underlay = p.overlayEnabled
+            ? `Required (eBGP default; pick via "Also configure overlay underlay" below)`
+            : 'Not required'
+        const portRules = (p.portRules ?? []).map(r => {
+            const roles = r.roles.join(' / ')
+            const mode = r.vlanMode === 'trunk'
+                ? `trunk (native ${r.trunkNativeVlan ?? '—'}, allowed ${r.trunkAllowedVlans ?? '—'})`
+                : `access vlan ${r.accessVlan ?? '—'}`
+            return `${roles} • ${r.scope} → ${mode}`
+        })
+        return { overlay, macVrf, irb, underlay, vlans, portRules }
     }
 
     /** Recompute the endpoint stub map from current topology: finds free ports with configured vlanMode */

@@ -3121,6 +3121,36 @@
         option(value='') — Select —
         option(*ngFor='let sp of serviceProfiles', [value]='sp.id') {{ sp.icon }} {{ sp.name }}
       .auto-ip-hint(*ngIf='serviceProfileId') {{ getServiceDescription(serviceProfileId) }}
+
+      //- Preview — what will actually be applied. Read-only summary of the
+      //- selected profile's flags + VLAN list so the operator knows what
+      //- the dialog will do before clicking Apply. Without this the dialog
+      //- looks like it has "no configurable VLAN/MAC-VRF options" (it does,
+      //- they're just baked into the profile catalog).
+      .svc-profile-preview(*ngIf='serviceProfilePreview')
+        .svc-preview-title What this profile applies
+        .svc-preview-row
+          span.svc-preview-label Overlay
+          span.svc-preview-value {{ serviceProfilePreview.overlay }}
+        .svc-preview-row
+          span.svc-preview-label MAC-VRF
+          span.svc-preview-value {{ serviceProfilePreview.macVrf }}
+        .svc-preview-row
+          span.svc-preview-label IRB
+          span.svc-preview-value {{ serviceProfilePreview.irb }}
+        .svc-preview-row
+          span.svc-preview-label Underlay
+          span.svc-preview-value {{ serviceProfilePreview.underlay }}
+        .svc-preview-row(*ngIf='serviceProfilePreview.vlans.length')
+          span.svc-preview-label VLANs ({{ serviceProfilePreview.vlans.length }})
+          span.svc-preview-value.svc-preview-vlans
+            span.svc-vlan-chip(*ngFor='let v of serviceProfilePreview.vlans') {{ v.id }} {{ v.name }}
+        .svc-preview-row(*ngIf='serviceProfilePreview.portRules.length')
+          span.svc-preview-label Port rules
+          span.svc-preview-value
+            div.svc-port-rule(*ngFor='let r of serviceProfilePreview.portRules') {{ r }}
+        .svc-preview-note Editable per-node from the Info / Vlans tabs after Apply. To customize VLANs at apply time, use the Topology Builder instead.
+
       label.auto-ip-check
         input(type='checkbox', [(ngModel)]='serviceOverwrite')
         span Overwrite existing VLAN/port configs
