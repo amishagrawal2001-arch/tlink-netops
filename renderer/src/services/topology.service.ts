@@ -2415,18 +2415,30 @@ export class TopologyService {
         }
 
         // ── Pre-compute overlay neighbor lists (loopback IPs by role) ──
-        const spineLoopbacks: string[] = []
-        const leafLoopbacks: string[] = []
+        // Each loopback is paired with its effective overlay AS so we can
+        // filter cross-AS neighbors at emit time. Without this filter,
+        // a per-DC overlayAsn template (e.g. 2-domain T5 stitching, DC-A
+        // = 65001 / DC-B = 65002) emits cross-domain iBGP peers that
+        // can't form (peer AS mismatch). The effective overlay AS is
+        // `overlayAsn ?? asn` so single-AS topologies (every node either
+        // bare or sharing one overlayAsn) keep their existing behaviour.
+        type LoopWithAs = { ip: string; overlayAs: number }
+        const spineLoopbacksAll: LoopWithAs[] = []
+        const leafLoopbacksAll: LoopWithAs[] = []
         for (const node of topo.nodes) {
             const loopIp = node.loopbackIp?.split('/')[0]
             if (!loopIp || node.asn == null) { continue }
+            const overlayAs = node.overlayAsn ?? node.asn
             const r = inferRole(node)
             if (r === 'spine' || r === 'super-spine') {
-                spineLoopbacks.push(loopIp)
+                spineLoopbacksAll.push({ ip: loopIp, overlayAs })
             } else if (r === 'leaf' || r === 'border-leaf' || r === 'tor') {
-                leafLoopbacks.push(loopIp)
+                leafLoopbacksAll.push({ ip: loopIp, overlayAs })
             }
         }
+        // Back-compat plain lists for legacy callers that don't filter by AS.
+        const spineLoopbacks: string[] = spineLoopbacksAll.map(e => e.ip)
+        const leafLoopbacks: string[] = leafLoopbacksAll.map(e => e.ip)
 
         // ── Pre-compute per-node OSPF interface list from links ──
         // GATED on actual OSPF underlay choice. Stale node.ospfArea from a
@@ -2594,11 +2606,25 @@ export class TopologyService {
                 // underlay === 'ibgp-fullmesh' which silently broke dual-AS
                 // (eBGP underlay + iBGP overlay): leaves fell back to the
                 // else branch and peered with the spine instead.
-                overlayNeighbors: topo.ibgpScope === 'leaf-only'
-                    ? (isLeafRole
-                        ? leafLoopbacks.filter(ip => ip !== loopIp)
-                        : [])
-                    : (isLeafRole ? spineLoopbacks : leafLoopbacks),
+                overlayNeighbors: (() => {
+                    // Filter neighbors so a node only peers with overlay
+                    // entries that share its effective overlay AS. Drops
+                    // cross-AS iBGP peers that wouldn't form anyway —
+                    // e.g. the 2-domain T5 stitching template's per-DC
+                    // overlayAsn (65001 / 65002). Cross-domain T5 flows
+                    // via the dci-overlay eBGP-multihop group, NOT this
+                    // OVERLAY iBGP group.
+                    const myOverlayAs = n.overlayAsn ?? n.asn
+                    const sameAs = (e: LoopWithAs) => e.overlayAs === myOverlayAs
+                    if (topo.ibgpScope === 'leaf-only') {
+                        return isLeafRole
+                            ? leafLoopbacksAll.filter(e => e.ip !== loopIp && sameAs(e)).map(e => e.ip)
+                            : []
+                    }
+                    return isLeafRole
+                        ? spineLoopbacksAll.filter(sameAs).map(e => e.ip)
+                        : leafLoopbacksAll.filter(sameAs).map(e => e.ip)
+                })(),
                 // Spines are EVPN RRs — no VTEP/VNI; only leafs get VNI mappings
                 // ERB: spines are pure RRs (no VNI, no VTEP); CRB: spines are centralized gateways (need VNI + VTEP)
                 vniMappings: (isSpineRole && !isCrb)

@@ -3343,7 +3343,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'super-spine1', x: 380, y: 40,
                 vendor: 'Juniper', model: 'PTX10001-36MR', switchFamily: 'PTX',
-                mgmtIp: '172.16.0.10/24', loopbackIp: '10.0.0.1/32', asn: 65000, role: 'super-spine',
+                mgmtIp: '172.16.0.10/24', loopbackIp: '10.0.0.1/32', asn: 65000, overlayAsn: 65000, role: 'super-spine',
                 description: 'DCI super-spine / EVPN route-reflector for the pure-T5 interco domain (vni 80104).',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1 (pod1 iGW)' },
@@ -3356,7 +3356,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'super-spine2', x: 540, y: 40,
                 vendor: 'Juniper', model: 'PTX10001-36MR', switchFamily: 'PTX',
-                mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.2/32', asn: 65000, role: 'super-spine',
+                mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.2/32', asn: 65000, overlayAsn: 65000, role: 'super-spine',
                 description: 'DCI super-spine peer / EVPN route-reflector.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1' },
@@ -3371,7 +3371,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'spine1 (iGW)', x: 180, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.1/24', loopbackIp: '1.1.1.1/32', asn: 65001, role: 'border-leaf',
+                mgmtIp: '172.16.1.1/24', loopbackIp: '1.1.1.1/32', asn: 65001, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod1 iGW — re-originates T5-VRF-A from leaves onto interco VNI 80104. chassis-mac1, iRD 1.1.1.1:2, iRT target:1:80104.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3385,7 +3385,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'spine2 (iGW)', x: 300, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.2/24', loopbackIp: '1.1.1.4/32', asn: 65001, role: 'border-leaf',
+                mgmtIp: '172.16.1.2/24', loopbackIp: '1.1.1.4/32', asn: 65001, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod1 iGW MH peer — chassis-mac4, iRD 1.1.1.4:2, iRT target:1:80104.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3401,7 +3401,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf1', x: 80, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.1.1/32', asn: 65011, role: 'leaf',
+                mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.1.1/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — T5-VRF-A vni 70104, host subnet 192.168.1.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3413,7 +3413,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf2', x: 200, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.1.2/32', asn: 65012, role: 'leaf',
+                mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.1.2/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — T5-VRF-A vni 70104, host subnet 192.168.2.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3425,7 +3425,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf3', x: 320, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.13/24', loopbackIp: '10.1.1.3/32', asn: 65013, role: 'leaf',
+                mgmtIp: '172.16.1.13/24', loopbackIp: '10.1.1.3/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — T5-VRF-A vni 70104, host subnet 192.168.3.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3447,7 +3447,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'spine3 (iGW)', x: 600, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.1/24', loopbackIp: '1.1.1.13/32', asn: 65002, role: 'border-leaf',
+                mgmtIp: '172.16.2.1/24', loopbackIp: '1.1.1.13/32', asn: 65002, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod2 iGW — chassis-mac3, iRD 1.1.1.13:2, iRT target:1:80104.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3461,7 +3461,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'spine4 (iGW)', x: 720, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.2/24', loopbackIp: '1.1.1.16/32', asn: 65002, role: 'border-leaf',
+                mgmtIp: '172.16.2.2/24', loopbackIp: '1.1.1.16/32', asn: 65002, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod2 iGW MH peer — chassis-mac6, iRD 1.1.1.16:2, iRT target:1:80104.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3477,7 +3477,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf4', x: 540, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.1.1/32', asn: 65021, role: 'leaf',
+                mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.1.1/32', asn: 65021, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — T5-VRF-A vni 70104, host subnet 192.168.4.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3489,7 +3489,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf5', x: 660, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.1.2/32', asn: 65022, role: 'leaf',
+                mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.1.2/32', asn: 65022, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — T5-VRF-A vni 70104, host subnet 192.168.5.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3501,7 +3501,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'leaf6', x: 780, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.13/24', loopbackIp: '10.2.1.3/32', asn: 65023, role: 'leaf',
+                mgmtIp: '172.16.2.13/24', loopbackIp: '10.2.1.3/32', asn: 65023, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — T5-VRF-A vni 70104, host subnet 192.168.6.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3597,6 +3597,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         version: '1.0.0',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        // Super-spines (ASN 65000) act as iBGP RRs. Every node also sets
+        // overlayAsn: 65000 so the multi-tier eBGP underlay (per-pod
+        // 65001/65002 iGW, 65011-65023 leaves) doesn't prevent overlay
+        // iBGP from forming.
+        overlayProtocol: 'ibgp-rr',
         irbEnabled: true,
         irbMode: 'symmetric',
         macVrfEnabled: true,
@@ -3609,7 +3614,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         nodes: [
             { type: 'switch', label: 'super-spine1', x: 380, y: 40,
                 vendor: 'Juniper', model: 'PTX10001-36MR', switchFamily: 'PTX',
-                mgmtIp: '172.16.0.10/24', loopbackIp: '10.0.0.1/32', asn: 65000, role: 'super-spine',
+                mgmtIp: '172.16.0.10/24', loopbackIp: '10.0.0.1/32', asn: 65000, overlayAsn: 65000, role: 'super-spine',
                 description: 'DCI super-spine / EVPN RR for pure-T5 interco domain (vni 80104, T5-VRF-D).',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1' },
@@ -3620,7 +3625,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'super-spine2', x: 540, y: 40,
                 vendor: 'Juniper', model: 'PTX10001-36MR', switchFamily: 'PTX',
-                mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.2/32', asn: 65000, role: 'super-spine',
+                mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.2/32', asn: 65000, overlayAsn: 65000, role: 'super-spine',
                 description: 'DCI super-spine peer.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1' },
@@ -3631,7 +3636,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'spine1 (iGW)', x: 180, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.1/24', loopbackIp: '1.1.1.1/32', asn: 65001, role: 'border-leaf',
+                mgmtIp: '172.16.1.1/24', loopbackIp: '1.1.1.1/32', asn: 65001, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod1 iGW — hosts T5-VRF-D (interco vni 80104); aggregates T5-VRF-A/B/C from leaves. chassis-mac1, iRD 1.1.1.1:2.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3643,7 +3648,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'spine2 (iGW)', x: 300, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.2/24', loopbackIp: '1.1.1.4/32', asn: 65001, role: 'border-leaf',
+                mgmtIp: '172.16.1.2/24', loopbackIp: '1.1.1.4/32', asn: 65001, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod1 iGW MH peer — hosts T5-VRF-D. chassis-mac4, iRD 1.1.1.4:2.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3655,7 +3660,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf1', x: 80, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.1.1/32', asn: 65011, role: 'leaf',
+                mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.1.1/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — tenant A. T5-VRF-A vni 70104, RT target:1:101, host net 192.168.1.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3665,7 +3670,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf2', x: 200, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.1.2/32', asn: 65012, role: 'leaf',
+                mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.1.2/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — tenant B. T5-VRF-B vni 70105, RT target:1:102, host net 192.168.2.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 102, name: 'tenant-b' }],
                 ports: [
@@ -3675,7 +3680,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf3', x: 320, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.1.13/24', loopbackIp: '10.1.1.3/32', asn: 65013, role: 'leaf',
+                mgmtIp: '172.16.1.13/24', loopbackIp: '10.1.1.3/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod1 leaf — tenant C. T5-VRF-C vni 70106, RT target:1:103, host net 192.168.3.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 103, name: 'tenant-c' }],
                 ports: [
@@ -3688,7 +3693,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             { type: 'server', label: 'host3', x: 320, y: 500, ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.3.10/24' }] },
             { type: 'switch', label: 'spine3 (iGW)', x: 600, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.1/24', loopbackIp: '1.1.1.13/32', asn: 65002, role: 'border-leaf',
+                mgmtIp: '172.16.2.1/24', loopbackIp: '1.1.1.13/32', asn: 65002, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod2 iGW — hosts T5-VRF-D, aggregates T5-VRF-A/B/C from pod2 leaves. chassis-mac3, iRD 1.1.1.13:2.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3700,7 +3705,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'spine4 (iGW)', x: 720, y: 180,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.2/24', loopbackIp: '1.1.1.16/32', asn: 65002, role: 'border-leaf',
+                mgmtIp: '172.16.2.2/24', loopbackIp: '1.1.1.16/32', asn: 65002, overlayAsn: 65000, role: 'border-leaf',
                 description: 'Pod2 iGW MH peer. chassis-mac6, iRD 1.1.1.16:2.',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to super-spine1' },
@@ -3712,7 +3717,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf4', x: 540, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.1.1/32', asn: 65021, role: 'leaf',
+                mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.1.1/32', asn: 65021, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — tenant A. T5-VRF-A vni 70104, host net 192.168.4.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 101, name: 'tenant-a' }],
                 ports: [
@@ -3722,7 +3727,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf5', x: 660, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.1.2/32', asn: 65022, role: 'leaf',
+                mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.1.2/32', asn: 65022, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — tenant B. T5-VRF-B vni 70105, host net 192.168.5.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 102, name: 'tenant-b' }],
                 ports: [
@@ -3732,7 +3737,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 ] },
             { type: 'switch', label: 'leaf6', x: 780, y: 340,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                mgmtIp: '172.16.2.13/24', loopbackIp: '10.2.1.3/32', asn: 65023, role: 'leaf',
+                mgmtIp: '172.16.2.13/24', loopbackIp: '10.2.1.3/32', asn: 65023, overlayAsn: 65000, role: 'leaf',
                 description: 'Pod2 leaf — tenant C. T5-VRF-C vni 70106, host net 192.168.6.0/24.',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 103, name: 'tenant-c' }],
                 ports: [
