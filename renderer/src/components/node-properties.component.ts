@@ -24,6 +24,7 @@ import { getVendorCommands } from '../services/vendor-command-map'
 import { mergeStaging, renderStagingConfig, buildStagingPushCommands, isSupportedStagingVendor } from '../services/vendor-staging-builder'
 import { validateConfig, ValidationResult, smokeTestForVendor } from '../services/config-validator'
 import { loadDeviceInventory, resolveSshCredentials } from '../services/inventory-creds'
+import { deriveDeletesFromConfig, detectMgmtInterfaces } from '../services/delete-heuristic'
 
 type PanelTab = 'info' | 'ports' | 'vlans' | 'config' | 'staging' | 'notes' | 'links' | 'inv'
 type JuniperPortGroup = { count: number; suffix: 'ge' | 'xe' | 'et'; speeds: PortSpeed[] }
@@ -3540,6 +3541,12 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     configPushing = false
     configPushOutput: string | null = null
     configPushConfirm = false
+    /** When true, the next push prepends vendor-aware top-of-hierarchy
+     *  delete statements before the set lines — same wipe-and-replace path
+     *  as the right-click "Push Config" dialog + canvas-menu "Replace All
+     *  Configs". Default off so the side-panel button stays a pure merge
+     *  unless the user opts in. */
+    configPushReplace = false
 
     /** Find the matching containerlab container for this node */
     private _findContainerForNode (): { name: string; state: string; kind: string } | undefined {
@@ -3665,7 +3672,20 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     .filter((l: string) => !/^Current configuration\s*:/i.test(l))
                     .filter((l: string) => !/^Last configuration change/i.test(l))
 
-                const commands = [...preamble, ...configLines, ...postamble]
+                // Replace mode: derive top-of-hierarchy deletes from the new
+                // set body and prepend them so each feature is wiped before
+                // being re-built. detectMgmtInterfaces excludes whatever
+                // interface holds node.mgmtIp from the interface-wipe so the
+                // push doesn't drop the SSH session it's running over.
+                const deleteLines = this.configPushReplace
+                    ? deriveDeletesFromConfig(
+                        configLines.join('\n'),
+                        vendorKey,
+                        { preserveInterfaces: detectMgmtInterfaces(configLines.join('\n'), this.node.mgmtIp) },
+                    )
+                    : []
+
+                const commands = [...preamble, ...deleteLines, ...configLines, ...postamble]
                 const backend = this._getBackendSvc()
                 let result: any
                 if (backend?.isConnected) {

@@ -925,6 +925,19 @@
       .config-push-msg
         | Push startup config to {{ canPushContainer ? 'container' : 'device' }}
         |  "{{ node?.label }}"? This will apply the configuration shown above.
+      //- Replace-mode toggle — wipes per-feature subtrees on the device
+      //- before applying the new set lines. Off by default (pure merge).
+      //- SSH only — containerlab push is always a fresh write.
+      label.config-push-replace-toggle(*ngIf='canPushSsh && !canPushContainer')
+        input(
+          type='checkbox',
+          [(ngModel)]='configPushReplace',
+          [ngModelOptions]='{ standalone: true }',
+        )
+        span.config-push-replace-text
+          | Replace existing (Delete + Set) —
+          span.config-push-replace-hint
+            |  prepend `delete &lt;feature&gt;` (Junos) or `no &lt;feature&gt;` (IOS/EOS) for each top-level container in the config. Management interface excluded automatically.
       //- Pre-push validation panel \u2014 shown when the staged config has any
       //- issues. Errors get a red border + a more cautious confirm button
       //- label; warnings are advisory.
