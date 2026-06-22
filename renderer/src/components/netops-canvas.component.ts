@@ -6036,9 +6036,16 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         return ((this.svc.topology as any).vrfs?.length ?? 0) > 0
     }
 
-    /** Prompt-driven flow for adding a new T5 tenant: tenant name + VLAN id
-     *  + L3 VNI. Service inherits everything else (RDs, RTs, domain-ids,
-     *  iGW selection) from the first existing VRF. Idempotent. */
+    // ── Add T5 Tenant dialog state ─────────────────────────────────────────
+    showT5TenantDialog = false
+    t5TenantName = ''
+    t5TenantVlanId: number | null = null
+    t5TenantVni: number | null = null
+    t5TenantError = ''
+
+    /** Opens the Add T5 Tenant dialog with sensible defaults for next-free
+     *  tenant name / VLAN / VNI. Electron blocks window.prompt(), so this
+     *  uses an in-page dialog with ngModel-bound inputs instead. */
     addT5Tenant (): void {
         const vrfs = (this.svc.topology as any).vrfs as any[] | undefined
         if (!vrfs?.length) {
@@ -6052,39 +6059,44 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             if (v.routingVni) { usedVnis.add(v.routingVni) }
             for (const vid of (v.vlans ?? [])) { usedVlans.add(vid) }
         }
-        const nextVlan = (() => {
-            for (let id = 105; id < 500; id += 1) { if (!usedVlans.has(id)) { return id } }
-            return 200
-        })()
-        const nextVni = (() => {
-            let n = 70105
-            while (usedVnis.has(n)) { n += 1 }
-            return n
-        })()
+        let nextVlan = 105
+        while (usedVlans.has(nextVlan) && nextVlan < 4095) { nextVlan += 1 }
+        let nextVni = 70105
+        while (usedVnis.has(nextVni) && nextVni < 16777215) { nextVni += 1 }
 
-        const name = prompt('Tenant name (e.g. "Tenant-E"):', `Tenant-${String.fromCharCode(65 + vrfs.length)}`)
-        if (!name) { return }
-        const vlanStr = prompt(`Tenant VLAN ID (1-4094):`, String(nextVlan))
-        if (!vlanStr) { return }
-        const vlanId = Number(vlanStr)
+        this.t5TenantName = `Tenant-${String.fromCharCode(65 + vrfs.length)}`
+        this.t5TenantVlanId = nextVlan
+        this.t5TenantVni = nextVni
+        this.t5TenantError = ''
+        this.showT5TenantDialog = true
+        this.cdr.markForCheck()
+    }
+
+    confirmT5Tenant (): void {
+        const name = (this.t5TenantName ?? '').trim()
+        const vlanId = Number(this.t5TenantVlanId)
+        const routingVni = Number(this.t5TenantVni)
+        if (!name) { this.t5TenantError = 'Tenant name is required'; this.cdr.markForCheck(); return }
         if (!Number.isFinite(vlanId) || vlanId < 1 || vlanId > 4094) {
-            this.statusMsg = `Invalid VLAN id "${vlanStr}"`; this.cdr.markForCheck(); return
+            this.t5TenantError = 'VLAN ID must be 1–4094'; this.cdr.markForCheck(); return
         }
-        const vniStr = prompt(`L3 VNI (interconnect VNI auto-derives as VNI + 10000):`, String(nextVni))
-        if (!vniStr) { return }
-        const routingVni = Number(vniStr)
         if (!Number.isFinite(routingVni) || routingVni < 1 || routingVni > 16777215) {
-            this.statusMsg = `Invalid VNI "${vniStr}"`; this.cdr.markForCheck(); return
+            this.t5TenantError = 'L3 VNI must be 1–16777215'; this.cdr.markForCheck(); return
         }
+        const ok = this.svc.addT5Tenant({ tenantName: name, vlanId, routingVni })
+        if (!ok) {
+            this.t5TenantError = `Tenant "${name}" already exists — pick a different name`
+            this.cdr.markForCheck()
+            return
+        }
+        this.statusMsg = `Added T5 tenant "${name}" — VLAN ${vlanId}, VNI ${routingVni} (interco ${routingVni + 10000})`
+        this.showT5TenantDialog = false
+        this.cdr.markForCheck()
+    }
 
-        const ok = this.svc.addT5Tenant({
-            tenantName: name.trim(),
-            vlanId,
-            routingVni,
-        })
-        this.statusMsg = ok
-            ? `Added T5 tenant "${name}" — VLAN ${vlanId}, VNI ${routingVni} (interco ${routingVni + 10000})`
-            : `Tenant "${name}" already exists — pick a different name`
+    cancelT5Tenant (): void {
+        this.showT5TenantDialog = false
+        this.t5TenantError = ''
         this.cdr.markForCheck()
     }
     toggleIpVisibility (): void { this.showIpLabels = !this.showIpLabels; this.cdr.markForCheck() }

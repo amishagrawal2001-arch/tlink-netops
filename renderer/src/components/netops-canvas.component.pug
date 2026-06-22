@@ -3029,6 +3029,26 @@
   //- ── Topology Builder overlay ─────────────────────────────────────────
   topology-builder(*ngIf='showBuilder', (closed)='closeBuilder()')
 
+  //- ── Add T5 Tenant dialog ────────────────────────────────────────────
+  .auto-ip-overlay(*ngIf='showT5TenantDialog', (click)='cancelT5Tenant()')
+    .auto-ip-dialog((click)='$event.stopPropagation()')
+      .auto-ip-title 🧶 Add T5 Tenant
+      .auto-ip-subtitle Creates a new Pure-T5 VRF by cloning the first existing VRF's iGW / interconnect / domain conventions. Adds the tenant VLAN to every leaf.
+      .form-row
+        label.form-label Tenant Name
+        input.form-input(type='text', [(ngModel)]='t5TenantName', placeholder='e.g. Tenant-E')
+      .form-row
+        label.form-label VLAN ID (1–4094)
+        input.form-input(type='number', min='1', max='4094', step='1', [(ngModel)]='t5TenantVlanId')
+      .form-row
+        label.form-label L3 VNI (1–16777215)
+        input.form-input(type='number', min='1', max='16777215', step='1', [(ngModel)]='t5TenantVni')
+        .form-hint Interconnect VNI auto-derives as L3 VNI + 10000. DC-side RT auto-derives as target:65101:&lt;200000 + vlanId&gt;. Interco RT auto-derives as target:&lt;vlanId×111&gt;:&lt;vlanId×111&gt;.
+      .builder-error(*ngIf='t5TenantError') {{ t5TenantError }}
+      .auto-ip-actions
+        button.btn-tool(type='button', (click)='cancelT5Tenant()') Cancel
+        button.btn-tool.btn-primary(type='button', (click)='confirmT5Tenant()') Add Tenant
+
   //- ── Auto IP overlay ────────────────────────────────────────────────────
   .auto-ip-overlay(*ngIf='showAutoIpDialog', (click)='cancelAutoIpDialog()')
     .auto-ip-dialog((click)='$event.stopPropagation()')
