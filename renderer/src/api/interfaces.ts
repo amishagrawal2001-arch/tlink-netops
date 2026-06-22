@@ -4535,6 +4535,249 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         ],
     },
 
+    {
+        // Two-domain T5 stitching deployment that mirrors the customer sample
+        // doc (EVPN-Type5-BasedStitching with Domain-Path-Option1). Each domain
+        // has redundant iGW spines + 2 leaves; the iGWs in DC-A peer eBGP-
+        // multihop with their counterparts in DC-B to exchange T5 EVPN NLRI.
+        // Each domain has a unique domain-path-id for D_PATH loop prevention;
+        // the interconnect domain has its own domain-path-id. Per-domain RTs
+        // for the T5-VRF differ (target:65101:200001 in DC-A, target:65102:300001
+        // in DC-B); the interconnect RT is shared (target:111:111) so the
+        // re-originated routes import on the iGWs of the other domain.
+        id: 'jnpr-evpn-t5-stitching-qfx5240-2domain',
+        name: 'Juniper T5 Stitching — QFX5240 2-domain (customer deployment)',
+        description: 'Production-shape Type-5 stitching across two domains, modeled on the customer sample doc. Each domain has 2 QFX5240 iGW spines (HA) + 2 QFX5240 leaves + 2 hosts. iGWs peer eBGP-multihop with cross-domain iGWs over the DCI backbone for the dci-overlay EVPN sessions. T5-VRF-A has per-domain unique RTs (DC-A target:65101:200001, DC-B target:65102:300001) and a SHARED interconnect RT (target:111:111). domain-path-id loop prevention: 65000:1:evpn (DC-A) ↔ 65000:2:evpn-dci (interco) ↔ 65000:3:evpn (DC-B).',
+        icon: '🌍',
+        category: 'dci',
+        kind: 'container',
+        tags: ['evpn', 'vxlan', 'type-5', 'stitching', 'qfx5240', 'multi-domain', 'dci', 'domain-path', 'customer-deployment'],
+        version: '1.0.0',
+        underlayProtocol: 'ebgp',
+        overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
+        serviceProfileId: 'svc-evpn-t5-stitch-dpath',
+        irbEnabled: true,
+        irbMode: 'symmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
+        vniBase: 10000,
+        irbGatewayBase: '192.168',
+        nodes: [
+            // ── DC-A (Domain 1, domain-path-id 65000:1:evpn) ────────────────────
+            // 0,1: iGW spines (RR + interconnect re-originators)
+            {
+                type: 'switch', label: 'dcA-spine1-igw', x: 200, y: 80,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.1.1/24',
+                loopbackIp: '10.1.0.1/32',
+                loopbackIpSecondary: '10.1.0.101/32',
+                asn: 4200000001, role: 'spine',
+                description: 'DC-A iGW spine 1 — RR + re-originates T5 NLRI to interco domain. eBGP multihop to dcB-spine1-igw / dcB-spine2-igw.',
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (MH peer)' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (DCI)' },
+                ],
+            },
+            {
+                type: 'switch', label: 'dcA-spine2-igw', x: 380, y: 80,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.1.2/24',
+                loopbackIp: '10.1.0.2/32',
+                loopbackIpSecondary: '10.1.0.102/32',
+                asn: 4200000002, role: 'spine',
+                description: 'DC-A iGW spine 2 — redundant RR + interconnect re-originator.',
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-leaf1' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-leaf2' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (MH peer)' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (DCI)' },
+                ],
+            },
+            // 2,3: DC-A leaves
+            {
+                type: 'switch', label: 'dcA-leaf1', x: 100, y: 240,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.1.11/24', loopbackIp: '10.1.0.11/32',
+                asn: 4200001001, role: 'leaf',
+                description: 'DC-A leaf 1 — tenant-a subnet 192.168.101.0/24.',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            {
+                type: 'switch', label: 'dcA-leaf2', x: 480, y: 240,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.1.12/24', loopbackIp: '10.1.0.12/32',
+                asn: 4200001002, role: 'leaf',
+                description: 'DC-A leaf 2 — same tenant-a footprint.',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcA-spine1-igw' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcA-spine2-igw' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            // ── DC-B (Domain 3, domain-path-id 65000:3:evpn) ────────────────────
+            // 4,5: iGW spines
+            {
+                type: 'switch', label: 'dcB-spine1-igw', x: 700, y: 80,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.2.1/24',
+                loopbackIp: '10.2.0.1/32',
+                loopbackIpSecondary: '10.2.0.101/32',
+                asn: 4200000101, role: 'spine',
+                description: 'DC-B iGW spine 1 — eBGP multihop to DC-A iGWs over DCI backbone.',
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine2-igw (MH peer)' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine1-igw (DCI)' },
+                ],
+            },
+            {
+                type: 'switch', label: 'dcB-spine2-igw', x: 880, y: 80,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.2.2/24',
+                loopbackIp: '10.2.0.2/32',
+                loopbackIpSecondary: '10.2.0.102/32',
+                asn: 4200000102, role: 'spine',
+                description: 'DC-B iGW spine 2 — redundant.',
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-leaf1' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-leaf2' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to dcB-spine1-igw (MH peer)' },
+                    { id: 'et3', label: 'et-0/0/3', enabled: true, speed: '400G', description: 'to dcA-spine2-igw (DCI)' },
+                ],
+            },
+            // 6,7: DC-B leaves
+            {
+                type: 'switch', label: 'dcB-leaf1', x: 600, y: 240,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.2.11/24', loopbackIp: '10.2.0.11/32',
+                asn: 4200001101, role: 'leaf',
+                description: 'DC-B leaf 1 — tenant-a subnet 192.168.101.0/24 (stretched from DC-A via T5).',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            {
+                type: 'switch', label: 'dcB-leaf2', x: 980, y: 240,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.2.12/24', loopbackIp: '10.2.0.12/32',
+                asn: 4200001102, role: 'leaf',
+                description: 'DC-B leaf 2.',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to dcB-spine1-igw' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to dcB-spine2-igw' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'tenant-a host', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            // 8-11: hosts (2 per DC)
+            { type: 'server', label: 'dcA-host1', x: 100, y: 400,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.10/24' }] },
+            { type: 'server', label: 'dcA-host2', x: 480, y: 400,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.11/24' }] },
+            { type: 'server', label: 'dcB-host1', x: 600, y: 400,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.12/24' }] },
+            { type: 'server', label: 'dcB-host2', x: 980, y: 400,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.13/24' }] },
+        ],
+        links: [
+            // DC-A spine ↔ leaf (full mesh)
+            { sourceNode: 0, sourcePort: 'et0', targetNode: 2, targetPort: 'et0' },
+            { sourceNode: 0, sourcePort: 'et1', targetNode: 3, targetPort: 'et0' },
+            { sourceNode: 1, sourcePort: 'et0', targetNode: 2, targetPort: 'et1' },
+            { sourceNode: 1, sourcePort: 'et1', targetNode: 3, targetPort: 'et1' },
+            // DC-A spine ↔ spine MH peer
+            { sourceNode: 0, sourcePort: 'et2', targetNode: 1, targetPort: 'et2' },
+            // DC-B spine ↔ leaf (full mesh)
+            { sourceNode: 4, sourcePort: 'et0', targetNode: 6, targetPort: 'et0' },
+            { sourceNode: 4, sourcePort: 'et1', targetNode: 7, targetPort: 'et0' },
+            { sourceNode: 5, sourcePort: 'et0', targetNode: 6, targetPort: 'et1' },
+            { sourceNode: 5, sourcePort: 'et1', targetNode: 7, targetPort: 'et1' },
+            // DC-B spine ↔ spine MH peer
+            { sourceNode: 4, sourcePort: 'et2', targetNode: 5, targetPort: 'et2' },
+            // DCI backbone — paired iGWs across domains
+            { sourceNode: 0, sourcePort: 'et3', targetNode: 4, targetPort: 'et3' },
+            { sourceNode: 1, sourcePort: 'et3', targetNode: 5, targetPort: 'et3' },
+            // Leaves ↔ hosts
+            { sourceNode: 2, sourcePort: 'xe0', targetNode: 8,  targetPort: 'eth0' },
+            { sourceNode: 3, sourcePort: 'xe0', targetNode: 9,  targetPort: 'eth0' },
+            { sourceNode: 6, sourcePort: 'xe0', targetNode: 10, targetPort: 'eth0' },
+            { sourceNode: 7, sourcePort: 'xe0', targetNode: 11, targetPort: 'eth0' },
+        ],
+        vrfs: [
+            // T5-Tenant-A in DC-A — domain-id 65000:1:evpn, DC-side RT 65101:200001
+            {
+                id: 't5-tenant-a-dcA', name: 'T5-Tenant-A', instanceType: 'vrf',
+                routingVni: 70101,
+                routeDistinguisher: '<loopback>:1',
+                vrfTarget: 'target:65101:200001',
+                domainId: '65000:1:evpn',
+                memberNodes: [0, 1, 2, 3],            // both DC-A iGWs + both DC-A leaves
+                interconnectNodes: [0, 1],            // only iGWs re-originate
+                vlans: [101],
+                exportPolicy: 't5-export',
+                interconnect: {
+                    routingVni: 80101,
+                    vrfTarget: 'target:111:111',
+                    routeDistinguisher: '<loopback1>:2',
+                    domainId: '65000:2:evpn-dci',
+                },
+                description: 'DC-A side of T5-Tenant-A. iGWs re-originate prefixes onto interco vni 80101 with shared RT target:111:111.',
+            },
+            // T5-Tenant-A in DC-B — domain-id 65000:3:evpn, DC-side RT 65102:300001 (different prefix per domain)
+            {
+                id: 't5-tenant-a-dcB', name: 'T5-Tenant-A', instanceType: 'vrf',
+                routingVni: 70101,
+                routeDistinguisher: '<loopback>:1',
+                vrfTarget: 'target:65102:300001',
+                domainId: '65000:3:evpn',
+                memberNodes: [4, 5, 6, 7],            // both DC-B iGWs + both DC-B leaves
+                interconnectNodes: [4, 5],            // only iGWs re-originate
+                vlans: [101],
+                exportPolicy: 't5-export',
+                interconnect: {
+                    routingVni: 80101,
+                    vrfTarget: 'target:111:111',      // SHARED with DC-A — that's the stitching point
+                    routeDistinguisher: '<loopback1>:2',
+                    domainId: '65000:2:evpn-dci',
+                },
+                description: 'DC-B side of T5-Tenant-A. Same tenant, separate VRF entry because per-domain RT differs (modelling: VrfDefinition.vrfTarget is one value, so two entries — one per domain — needed for per-domain unique RTs).',
+            },
+        ],
+        policies: [
+            {
+                name: 't5-export',
+                terms: [
+                    { name: '1', from: { protocol: 'evpn' }, then: { action: 'accept' } },
+                ],
+            },
+        ],
+    },
+
     // ─── Juniper IPv6 Templates ─────────────────────────────────────────────────
 
     {
