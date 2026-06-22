@@ -17614,7 +17614,7 @@ export interface ServiceProfile {
     name: string
     description: string
     icon: string
-    category: 'datacenter' | 'enterprise' | 'service-provider'
+    category: 'datacenter' | 'enterprise' | 'service-provider' | 'dci'
     vlanTemplateId: string
     portRules: ServicePortRule[]
     overlayEnabled?: boolean   // When true, enables EVPN-VXLAN overlay on the topology
@@ -17702,6 +17702,34 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
             { roles: ['leaf', 'border-leaf'],         scope: 'uplinks',       vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
             { roles: ['leaf'],                        scope: 'free-ports',    vlanMode: 'access', accessVlan: 100 },
             { roles: ['border-leaf'],                 scope: 'free-ports',    vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: '100-102,200-202,900' },
+        ],
+    },
+    {
+        id: 'svc-evpn-t5-stitch-dpath',
+        name: 'EVPN Type-5 Stitching (Domain-Path)',
+        description: 'Multi-domain DCI fabric stitched via Type-5 IP-prefix routes with domain-path-id for loop prevention. Pure L3-only — Type-5 VRFs only, no MAC-VRF / IRB on the stitching path. Pair with a Type-5 stitching template (jnpr-evpn-t5-stitching-*) that declares the per-VRF route targets and domain-path-id values. Each domain gets its own RT (e.g. target:65101:200001); the interconnect domain uses a separate RT (e.g. target:111:111). domain-path-id (`65000:1:evpn`, `65000:2:evpn`, ...) tags routes so iGWs reject loops re-imported from the same domain.',
+        icon: '🔗',
+        category: 'dci',
+        vlanTemplateId: 'dc-leaf-spine',
+        overlayEnabled: true,
+        // Pure-T5: no MAC-VRF (L3-only IP-VRFs), no IRB on the stitching path.
+        // The L3 anycast gateways live downstream in the access leaves' MAC-VRFs
+        // if the deployment combines T5 stitching with normal ERB inside a domain.
+        macVrfEnabled: false,
+        irbEnabled: false,
+        // Overlay is eBGP multihop in the sample config, but the profile schema
+        // only models ibgp-fullmesh / ibgp-rr. Templates that use this profile
+        // can override at per-node level via overlayAsn / bgpNeighbors.
+        overlayProtocol: 'ibgp-fullmesh',
+        ibgpScope: 'all',
+        portRules: [
+            // iGW nodes: all-connected ports are trunk (carrying the DCI backbone)
+            { roles: ['border-leaf', 'gateway'], scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
+            // Spines / super-spines: trunk fabric uplinks
+            { roles: ['spine', 'super-spine'],   scope: 'all-connected', vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
+            // Domain-internal leaves: standard leaf trunk pattern
+            { roles: ['leaf'],                   scope: 'uplinks',       vlanMode: 'trunk', trunkNativeVlan: 999, trunkAllowedVlans: 'all' },
+            { roles: ['leaf'],                   scope: 'free-ports',    vlanMode: 'access', accessVlan: 100 },
         ],
     },
     {
