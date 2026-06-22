@@ -826,10 +826,13 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                 }
             } else if (ctx.macVrfEnabled && isSpine) {
                 // ── MAC-VRF spine: iBGP route reflector only, no VTEP ──────────
+                // Spine in ERB has no VTEP source — vtep is empty. The BGP
+                // local-address still needs a value (loopback / router-id),
+                // so fall back to rid when vtep isn't set.
                 lines.push('')
                 lines.push('# EVPN-VXLAN overlay (spine — iBGP route reflector)')
                 lines.push('set protocols bgp group OVERLAY type internal')
-                lines.push(`set protocols bgp group OVERLAY local-address ${vtep}`)
+                lines.push(`set protocols bgp group OVERLAY local-address ${vtep || rid}`)
                 lines.push('set protocols bgp group OVERLAY family evpn signaling')
                 if (ctx.overlayAsn && ctx.overlayAsn !== ctx.asn) {
                     lines.push(`set protocols bgp group OVERLAY local-as ${ctx.overlayAsn}`)

@@ -4160,6 +4160,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         irbGatewayBase: '192.168',
         nodes: [
             // ── Spine acting as iGW (interconnect gateway for T5 stitching) ──
+            // role='spine' so the EVPN RR / overlay-hub logic includes this
+            // node in spineLoopbacks (leaves peer with it for EVPN signaling)
+            // AND the emitter takes the MAC-VRF spine branch which emits the
+            // OVERLAY iBGP group. The interconnect stanza is gated on
+            // VrfDefinition.interconnectNodes (set to [0] below), not on role,
+            // so the iGW still emits its `protocols evpn interconnect { ... }`
+            // block for T5↔T5 stitching.
             {
                 type: 'switch', label: 'spine1-igw', x: 380, y: 80,
                 vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
@@ -4167,8 +4174,8 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 loopbackIp: '10.0.0.1/32',
                 loopbackIpSecondary: '10.0.0.101/32',  // lo0.1 — interconnect-facing
                 asn: 4200000001,
-                role: 'border-leaf',                    // border-leaf so it carries the interconnect stanza
-                description: 'QFX5240 iGW — re-originates T5-VRF-A from leaves (vni 70101) onto interconnect VNI 80101. lo0 = DC-side, lo0.1 = interco-side. domain-path-id 65000:1:evpn (DC) → 65000:2:evpn-dci (interco).',
+                role: 'spine',
+                description: 'QFX5240 iGW + EVPN RR — peers with both leaves over the OVERLAY group AND re-originates T5-VRF-A (vni 70101 → vni 80101) onto the interconnect domain. lo0 = DC-side RD source, lo0.1 = interco-side RD source. domain-path-id 65000:1:evpn (DC) → 65000:2:evpn-dci (interco).',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1', ipAddress: '10.10.0.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2', ipAddress: '10.10.0.2/31' },
