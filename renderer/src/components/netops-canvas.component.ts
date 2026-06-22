@@ -9007,8 +9007,16 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     openServiceDialog (): void {
-        this.serviceProfileId = ''
-        this.serviceOverwrite = false
+        // Pre-select the profile the topology was loaded with (set by
+        // applyServiceProfile or carried through loadTemplate). Falls back
+        // to blank so the operator can pick fresh.
+        const current = (this.svc.topology as any).serviceProfileId as string | undefined
+        this.serviceProfileId = (current && SERVICE_PROFILES.some(p => p.id === current))
+            ? current : ''
+        // Overwrite defaults to TRUE when re-applying the same profile —
+        // otherwise the dialog runs a no-op (existing VLANs/port modes
+        // already match) and the operator sees "nothing happened".
+        this.serviceOverwrite = !!current
         this.serviceRegenConfigs = true
         this.showServiceDialog = true
         this.cdr.markForCheck()
