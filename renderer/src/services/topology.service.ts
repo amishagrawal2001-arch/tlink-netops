@@ -1224,6 +1224,19 @@ export class TopologyService {
             usedPorts.set(tgtId, tgtPortIdx + 1)
         }
 
+        // Preserve T5-stitching state across rebuilds. The wizard models
+        // groups + links — it has no UI for VrfDefinitions, policies, or
+        // ESI-LAGs, so without this they'd vanish on every Build. Operator
+        // forking a T5 template and clicking through the wizard expects the
+        // stitching VRFs + policies to survive even though the per-node
+        // ASNs and IPs get regenerated. Same for ESI-LAGs.
+        // Deep-cloned for the same reason loadTemplate clones — emit-time
+        // mutations shouldn't leak back into the source.
+        const prevT5 = this.topology as any
+        const carriedVrfs = prevT5.vrfs?.length ? JSON.parse(JSON.stringify(prevT5.vrfs)) : undefined
+        const carriedPolicies = prevT5.policies?.length ? JSON.parse(JSON.stringify(prevT5.policies)) : undefined
+        const carriedEsiLags = prevT5.esiLags?.length ? JSON.parse(JSON.stringify(prevT5.esiLags)) : undefined
+
         // Commit topology
         const topo: Topology = {
             id: uuid(),
@@ -1250,6 +1263,9 @@ export class TopologyService {
             oismEnabled: config.oismEnabled,
             telemetryEnabled: config.telemetryEnabled,
             telemetryConfig: config.telemetryConfig,
+            ...(carriedVrfs ? { vrfs: carriedVrfs } as any : {}),
+            ...(carriedPolicies ? { policies: carriedPolicies } as any : {}),
+            ...(carriedEsiLags ? { esiLags: carriedEsiLags } as any : {}),
         }
 
         this._history = []; this._future = []
