@@ -18104,16 +18104,21 @@ export const SERVICE_PROFILES: ServiceProfile[] = [
     {
         id: 'svc-evpn-t5-stitch-dpath',
         name: 'EVPN Type-5 Stitching (Domain-Path)',
-        description: 'Multi-domain DCI fabric stitched via Type-5 IP-prefix routes with domain-path-id for loop prevention. Pure L3-only — Type-5 VRFs only, no MAC-VRF / IRB on the stitching path. Pair with a Type-5 stitching template (jnpr-evpn-t5-stitching-*) that declares the per-VRF route targets and domain-path-id values. Each domain gets its own RT (e.g. target:65101:200001); the interconnect domain uses a separate RT (e.g. target:111:111). domain-path-id (`65000:1:evpn`, `65000:2:evpn`, ...) tags routes so iGWs reject loops re-imported from the same domain.',
+        description: 'Multi-domain DCI fabric with EVPN Type-5 stitching for cross-domain L3 reachability layered on top of MAC-VRF L2 tenant services within each domain. domain-path-id (`65000:1:evpn`, `65000:2:evpn-dci`) tags routes so iGWs reject loops re-imported from the same domain. Each domain gets its own RT (e.g. target:65101:200001); the interconnect domain uses a separate RT (e.g. target:111:111). Pair with a Type-5 stitching template (jnpr-evpn-t5-stitching-*) that declares the per-VRF route targets and domain-path-id values.',
         icon: '🔗',
         category: 'dci',
         vlanTemplateId: 'dc-leaf-spine',
         overlayEnabled: true,
-        // Pure-T5: no MAC-VRF (L3-only IP-VRFs), no IRB on the stitching path.
-        // The L3 anycast gateways live downstream in the access leaves' MAC-VRFs
-        // if the deployment combines T5 stitching with normal ERB inside a domain.
-        macVrfEnabled: false,
-        irbEnabled: false,
+        // Combined L2 + L3: leaves run vlan-aware MAC-VRF for L2 tenant
+        // services AND host T5-VRFs that bind tenant IRBs for cross-domain
+        // routing. Spines with role=spine automatically skip VLANs/IRB via
+        // the regen's stripSpineVlans gate; they act as RR + iGW for T5
+        // re-origination. macVrfEnabled=true matches the modern Junos
+        // EVPN-VXLAN config style (vs the legacy default-switch EVI).
+        irbEnabled: true,
+        irbMode: 'symmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
         // Overlay is eBGP multihop in the sample config, but the profile schema
         // only models ibgp-fullmesh / ibgp-rr. Templates that use this profile
         // can override at per-node level via overlayAsn / bgpNeighbors.
