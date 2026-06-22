@@ -146,7 +146,13 @@ export class TemplatesComponent implements OnInit, OnDestroy {
     clearSearch (): void { this.searchQuery = '' }
 
     /** Memoized per-tab count. Pre-computes all tabs on first call per search
-     *  state so we don't iterate the full template list once per tab. */
+     *  state so we don't iterate the full template list once per tab.
+     *
+     *  De-dupes per template: a template only contributes 1 to each tab,
+     *  even when its category overlaps with a tag of the same name (e.g.
+     *  category: 'dci' + tags: [..., 'dci', ...]). Without the de-dupe
+     *  countFor('dci') reported double the actual matches — broke the
+     *  invariant that countFor('all') ≥ countFor(any other tab). */
     countFor (f: FilterTab): number {
         const searchKey = this.searchQuery.trim().toLowerCase()
         if (this._countCacheKey !== searchKey) {
@@ -157,11 +163,14 @@ export class TemplatesComponent implements OnInit, OnDestroy {
             this._countCache.clear()
             this._countCache.set('all', list.length)
             for (const t of list) {
-                this._countCache.set(t.category, (this._countCache.get(t.category) ?? 0) + 1)
-                for (const tag of (t.tags ?? [])) {
-                    // tags vs categories sit in the same FilterTab union, so
-                    // a tag matching a known tab boosts that tab's count.
-                    this._countCache.set(tag as FilterTab, (this._countCache.get(tag as FilterTab) ?? 0) + 1)
+                // Build the unique set of FilterTabs this template hits: its
+                // category, plus any tag whose value is in the known tab set
+                // (and not equal to the category we already counted).
+                const hits = new Set<string>()
+                if (t.category) { hits.add(t.category) }
+                for (const tag of (t.tags ?? [])) { hits.add(tag) }
+                for (const k of hits) {
+                    this._countCache.set(k as FilterTab, (this._countCache.get(k as FilterTab) ?? 0) + 1)
                 }
             }
             this._countCacheKey = searchKey
