@@ -45,6 +45,41 @@ $radius:    10px;
     user-select: none;
 }
 
+// Pre-filled-from-topology banner (fork → builder flow).
+.builder-prefill-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 12px 20px 0;
+    padding: 10px 14px;
+    background: rgba(56, 139, 253, 0.08);
+    border: 1px solid rgba(56, 139, 253, 0.35);
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.5;
+
+    .prefill-icon {
+        flex-shrink: 0;
+        font-size: 14px;
+        line-height: 1.4;
+    }
+    .prefill-text {
+        flex: 1;
+    }
+    .prefill-dismiss {
+        flex-shrink: 0;
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 0 4px;
+        font-size: 14px;
+        line-height: 1;
+        &:hover { color: var(--text); }
+    }
+}
+
 .builder-title {
     display: flex;
     align-items: center;

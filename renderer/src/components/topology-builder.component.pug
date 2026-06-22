@@ -58,6 +58,14 @@
     //- ── Step content ─────────────────────────────────────────────────────
     .builder-body
 
+      //- Banner shown when the wizard was pre-filled from a loaded topology
+      //- (e.g. after Fork Template). Visible on every step until dismissed
+      //- so the operator doesn't accidentally regenerate without thinking.
+      .builder-prefill-banner(*ngIf='prefilledFromTopologyBanner')
+        span.prefill-icon ℹ️
+        span.prefill-text {{ prefilledFromTopologyBanner }}
+        button.prefill-dismiss(type='button', title='Dismiss', (click)='dismissPrefillBanner()') ✕
+
       //- ─── Step 1: Nodes ─────────────────────────────────────────────
       .step-panel(*ngIf='step === 1')
         .step-main

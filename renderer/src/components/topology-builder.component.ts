@@ -1,6 +1,6 @@
 import {
     ChangeDetectionStrategy, ChangeDetectorRef,
-    Component, EventEmitter, HostListener, Output,
+    Component, EventEmitter, HostListener, OnInit, Output,
 } from '@angular/core'
 import { TopologyService } from '../services/topology.service'
 import {
@@ -44,9 +44,14 @@ interface UILinkRule extends BuilderLinkRule {
     styleUrls: ['./topology-builder.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TopologyBuilderComponent {
+export class TopologyBuilderComponent implements OnInit {
 
     @Output() closed = new EventEmitter<void>()
+
+    /** Banner shown above step 1 when the wizard form was pre-filled from
+     *  a non-empty topology (e.g. after Fork Template). Cleared when the
+     *  operator dismisses it or when the topology is empty. */
+    prefilledFromTopologyBanner = ''
 
     step: 1 | 2 | 3 | 4 = 1
     private _nextId = 1
@@ -154,6 +159,137 @@ export class TopologyBuilderComponent {
     buildError = ''
 
     constructor (private svc: TopologyService, private cdr: ChangeDetectorRef) {}
+
+    ngOnInit (): void {
+        // When a topology is already loaded (typical: user just forked a
+        // template and the builder opened), seed the wizard form from it so
+        // the operator can tweak from the template state rather than start
+        // from scratch + accidentally overwrite the fork on Build.
+        if (this.svc.topology.nodes.length > 0) {
+            this._prefillFromTopology()
+        }
+    }
+
+    // ── Prefill from current topology (fork-template flow) ──────────────────
+
+    /** Walk the current topology and seed wizard form state — groups, link
+     *  rules, IP config, protocol/overlay/IRB flags. Lossy on purpose: the
+     *  wizard models groups (role × vendor × model), not individual nodes,
+     *  so per-node specifics (exact ASNs, IPs, descriptions) can't survive a
+     *  Build. The banner warns the operator about that. */
+    private _prefillFromTopology (): void {
+        const topo = this.svc.topology
+
+        // Topology name
+        if (topo.name) { this.topoName = topo.name }
+
+        // ── Groups: bucket nodes by (role, vendor, model) ──
+        const nonRoutingTypes = new Set(['server', 'pc', 'host', 'bridge'])
+        type GKey = string
+        const buckets = new Map<GKey, UINodeGroup>()
+        const roleOf = (r: string | undefined): NodeRole =>
+            (r && (this.roles as string[]).includes(r) ? r : 'custom') as NodeRole
+        for (const n of topo.nodes) {
+            if (nonRoutingTypes.has(n.type)) { continue }
+            const role = roleOf(n.role)
+            const vendor = (n.vendor ?? '').trim()
+            const model = (n.model ?? '').trim()
+            const speed = (n.ports[0]?.speed ?? NODE_ROLE_META[role].defaultSpeed) as PortSpeed
+            const portCount = n.ports.length || NODE_ROLE_META[role].defaultPortCount
+            const key: GKey = `${role}|${vendor}|${model}|${speed}|${portCount}`
+            const existing = buckets.get(key)
+            if (existing) {
+                existing.count += 1
+            } else {
+                buckets.set(key, {
+                    id: this._nextId++,
+                    role, count: 1,
+                    vendor: vendor || undefined,
+                    model: model || undefined,
+                    speed, portCount,
+                    vlans: n.vlans ? n.vlans.map(v => ({ ...v })) : undefined,
+                    expanded: true,
+                } as UINodeGroup)
+            }
+        }
+        if (buckets.size > 0) {
+            this.groups = [...buckets.values()]
+        }
+
+        // ── Link rules: one full-mesh rule per pair of roles that share links ──
+        const nodeById = new Map(topo.nodes.map(n => [n.id, n]))
+        const seenRulePairs = new Set<string>()
+        const newRules: UILinkRule[] = []
+        for (const link of topo.links) {
+            const s = nodeById.get(link.sourceNodeId)
+            const t = nodeById.get(link.targetNodeId)
+            if (!s || !t) { continue }
+            if (nonRoutingTypes.has(s.type) || nonRoutingTypes.has(t.type)) { continue }
+            const sr = roleOf(s.role); const tr = roleOf(t.role)
+            // Stable ordering so spine↔leaf and leaf↔spine collapse to one rule.
+            const a = sr <= tr ? sr : tr
+            const b = sr <= tr ? tr : sr
+            const key = `${a}|${b}`
+            if (seenRulePairs.has(key)) { continue }
+            seenRulePairs.add(key)
+            newRules.push({
+                id: this._nextId++,
+                sourceRole: a, targetRole: b,
+                pattern: 'full-mesh',
+                linksPerPair: 1,
+            })
+        }
+        if (newRules.length > 0) {
+            this.linkRules = newRules
+        }
+
+        // ── Protocols / overlay / IRB ──
+        const underlay = topo.underlayProtocol
+        this.underlayProtocol = (underlay === 'ebgp' || underlay === 'ibgp-rr'
+            || underlay === 'ibgp-fullmesh') ? underlay : 'none'
+        this.overlayEnabled = topo.overlayEnabled === true
+        this.overlayProtocol = (topo.overlayProtocol === 'ibgp-rr' || topo.overlayProtocol === 'ibgp-fullmesh')
+            ? topo.overlayProtocol : ''
+        this.ibgpScope = (topo.ibgpScope === 'leaf-only') ? 'leaf-only' : 'all'
+        const sampleOverlayAsn = topo.nodes.find(n => (n as any).overlayAsn != null)
+        if (sampleOverlayAsn && (sampleOverlayAsn as any).overlayAsn != null) {
+            this.dualAsEnabled = true
+            this.overlayAsn = (sampleOverlayAsn as any).overlayAsn as number
+        }
+        this.irbMode = (topo.irbMode === 'symmetric' || topo.irbMode === 'asymmetric')
+            ? topo.irbMode : 'none'
+        if (topo.irbGatewayBase) { this.irbGatewayBase = topo.irbGatewayBase }
+        this.macVrfEnabled = topo.macVrfEnabled === true
+        if (topo.macVrfServiceType) { this.macVrfServiceType = topo.macVrfServiceType }
+        this.oismEnabled = topo.oismEnabled === true
+
+        // ASN starts: derive from observed per-role ASNs so the rebuild
+        // matches the loaded fabric as closely as a formula can.
+        const spineAsns = topo.nodes
+            .filter(n => n.role === 'spine' || n.role === 'super-spine')
+            .map(n => n.asn).filter((x): x is number => x != null)
+        const leafAsns = topo.nodes
+            .filter(n => n.role === 'leaf' || n.role === 'border-leaf' || n.role === 'tor')
+            .map(n => n.asn).filter((x): x is number => x != null)
+        if (spineAsns.length) { this.spineAsnStart = Math.min(...spineAsns) }
+        if (leafAsns.length) { this.leafAsnStart = Math.min(...leafAsns) }
+        if (topo.vniBase) { this.vniBase = topo.vniBase }
+
+        // Heads-up banner — the prefill is lossy at the per-node level.
+        const nodeCount = topo.nodes.length
+        const groupCount = buckets.size
+        this.prefilledFromTopologyBanner =
+            `Pre-filled from "${topo.name || 'current topology'}" — `
+            + `${nodeCount} nodes collapsed into ${groupCount} group${groupCount === 1 ? '' : 's'}. `
+            + `Building from this form will REGENERATE the topology — per-node ASNs / IPs / labels won't survive.`
+
+        this.cdr.markForCheck()
+    }
+
+    dismissPrefillBanner (): void {
+        this.prefilledFromTopologyBanner = ''
+        this.cdr.markForCheck()
+    }
 
     // ── Navigation ───────────────────────────────────────────────────────────
 
