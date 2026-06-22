@@ -1869,12 +1869,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 220, y: 60,
-                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
@@ -1885,7 +1886,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 460, y: 60,
-                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -1896,7 +1897,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 60, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -1907,7 +1908,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 240, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -1918,7 +1919,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 420, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -1928,7 +1929,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-4', x: 600, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.14/32', asn: 65014, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.14/32', asn: 65014, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.7/31' },
@@ -1971,12 +1972,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 220, y: 60,
-                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
                     { id: 'e1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.0.2/31' },
@@ -1986,7 +1988,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 460, y: 60,
-                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5220-32CD', switchFamily: 'QFX', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -1996,7 +1998,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 60, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -2007,7 +2009,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 240, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -2018,7 +2020,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 420, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -2028,7 +2030,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-4', x: 600, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.14/32', asn: 65014, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', loopbackIp: '10.0.0.14/32', asn: 65014, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.7/31' },
@@ -2069,10 +2071,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 240, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2084,7 +2087,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.2.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2096,7 +2099,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 100, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2108,7 +2111,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 300, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.3/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2120,7 +2123,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 500, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65013, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.5/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2131,7 +2134,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Border-Leaf', x: 660, y: 280,
-                vendor: 'Juniper', model: 'QFX5120-32C', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65015, role: 'border-leaf',
+                vendor: 'Juniper', model: 'QFX5120-32C', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65015, overlayAsn: 65000, role: 'border-leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 200, name: 'Tenant-B-Web' }, { id: 900, name: 'Underlay-P2P' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.7/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2975,10 +2978,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'dci',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         nodes: [
             {
                 type: 'switch', label: 'DC-A Spine', x: 100, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-A Leaf', ipAddress: '10.10.1.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2988,7 +2992,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-A Leaf', x: 100, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 900, name: 'Underlay' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to DC-A Spine', ipAddress: '10.10.1.1/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -2998,7 +3002,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'router', label: 'DCI-GW-A', x: 300, y: 140,
-                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65100, role: 'spine',
+                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65100, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-A Spine', ipAddress: '10.10.1.3/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3008,7 +3012,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'router', label: 'DCI-GW-B', x: 500, y: 140,
-                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65200, role: 'spine',
+                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65200, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-B Spine', ipAddress: '10.10.2.3/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3018,7 +3022,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-B Spine', x: 700, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65002, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-B Leaf', ipAddress: '10.10.2.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3028,7 +3032,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-B Leaf', x: 700, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 900, name: 'Underlay' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to DC-B Spine', ipAddress: '10.10.2.1/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3218,10 +3222,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'dci',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         nodes: [
             {
                 type: 'switch', label: 'DC-A Spine', x: 100, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-A Leaf', ipAddress: '2001:db8:dci:a1::0/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3231,7 +3236,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-A Leaf', x: 100, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 900, name: 'Underlay' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to DC-A Spine', ipAddress: '2001:db8:dci:a1::1/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3241,7 +3246,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'router', label: 'DCI-GW-A', x: 300, y: 140,
-                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65100, role: 'spine',
+                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65100, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-A Spine', ipAddress: '2001:db8:dci:a2::1/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3251,7 +3256,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'router', label: 'DCI-GW-B', x: 500, y: 140,
-                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65200, role: 'spine',
+                vendor: 'Juniper', model: 'MX480', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65200, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-B Spine', ipAddress: '2001:db8:dci:b2::1/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3261,7 +3266,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-B Spine', x: 700, y: 60,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65002, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to DC-B Leaf', ipAddress: '2001:db8:dci:b1::0/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -3271,7 +3276,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'DC-B Leaf', x: 700, y: 220,
-                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65012, role: 'leaf',
+                vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 900, name: 'Underlay' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to DC-B Spine', ipAddress: '2001:db8:dci:b1::1/127', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10379,10 +10384,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 240, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'e0',  label: 'Ethernet0',  enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10394,7 +10400,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 10, name: 'MGMT' }],
                 ports: [
                     { id: 'e0',  label: 'Ethernet0',  enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.2.0/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10406,7 +10412,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 100, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65011, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.3/24', loopbackIp: '10.0.0.3/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e48', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10418,7 +10424,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 300, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65012, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.4/24', loopbackIp: '10.0.0.4/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e48', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.3/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10430,7 +10436,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 500, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65013, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', mgmtIp: '172.16.0.5/24', loopbackIp: '10.0.0.5/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 101, name: 'Tenant-A-App' }, { id: 102, name: 'Tenant-A-DB' }, { id: 200, name: 'Tenant-B-Web' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e48', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.5/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -10441,7 +10447,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Border-Leaf', x: 660, y: 280,
-                vendor: 'SONiC', model: 'Dell S5248F-ON', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65015, role: 'border-leaf',
+                vendor: 'SONiC', model: 'Dell S5248F-ON', mgmtIp: '172.16.0.6/24', loopbackIp: '10.0.0.6/32', asn: 65015, overlayAsn: 65000, role: 'border-leaf',
                 vlans: [{ id: 10, name: 'MGMT' }, { id: 100, name: 'Tenant-A-Web' }, { id: 200, name: 'Tenant-B-Web' }, { id: 900, name: 'Underlay-P2P' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e48', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.7/31', vlanMode: 'trunk', trunkAllowedVlans: 'all' },
@@ -14263,10 +14269,11 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'multi-vendor',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         nodes: [
             {
                 type: 'router', label: 'Border-1', x: 60, y: 60,
-                vendor: 'Nokia', model: '7220 IXR-D5', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'gateway',
+                vendor: 'Nokia', model: '7220 IXR-D5', mgmtIp: '172.16.0.1/24', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'gateway',
                 ports: [
                     { id: 'e1-1', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Core-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1-2', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Core-2', ipAddress: '10.10.1.2/31' },
@@ -14275,7 +14282,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'router', label: 'Border-2', x: 560, y: 60,
-                vendor: 'Nokia', model: '7220 IXR-D5', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'gateway',
+                vendor: 'Nokia', model: '7220 IXR-D5', mgmtIp: '172.16.0.2/24', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'gateway',
                 ports: [
                     { id: 'e1-1', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Core-1', ipAddress: '10.10.2.0/31' },
                     { id: 'e1-2', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Core-2', ipAddress: '10.10.2.2/31' },
@@ -14284,7 +14291,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Core-1', x: 160, y: 220,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.11/32', asn: 65010, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.11/24', loopbackIp: '10.0.0.11/32', asn: 65010, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Border-1', ipAddress: '10.10.1.1/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Border-2', ipAddress: '10.10.2.1/31' },
@@ -14294,7 +14301,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Core-2', x: 460, y: 220,
-                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.12/24', loopbackIp: '10.0.0.12/32', asn: 65011, role: 'spine',
+                vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX', mgmtIp: '172.16.0.12/24', loopbackIp: '10.0.0.12/32', asn: 65011, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Border-1', ipAddress: '10.10.1.3/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Border-2', ipAddress: '10.10.2.3/31' },
@@ -14304,7 +14311,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Access-1', x: 160, y: 380,
-                vendor: 'Arista', model: '7050X4-32', mgmtIp: '172.16.0.21/24', loopbackIp: '10.0.0.21/32', asn: 65100, role: 'leaf',
+                vendor: 'Arista', model: '7050X4-32', mgmtIp: '172.16.0.21/24', loopbackIp: '10.0.0.21/32', asn: 65100, overlayAsn: 65000, role: 'leaf',
                 ports: [
                     { id: 'e1', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Core-1', ipAddress: '10.10.3.1/31' },
                     { id: 'e2', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Core-2', ipAddress: '10.10.3.3/31' },
@@ -14313,7 +14320,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Access-2', x: 460, y: 380,
-                vendor: 'Arista', model: '7050X4-32', mgmtIp: '172.16.0.22/24', loopbackIp: '10.0.0.22/32', asn: 65101, role: 'leaf',
+                vendor: 'Arista', model: '7050X4-32', mgmtIp: '172.16.0.22/24', loopbackIp: '10.0.0.22/32', asn: 65101, overlayAsn: 65000, role: 'leaf',
                 ports: [
                     { id: 'e1', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Core-1', ipAddress: '10.10.3.5/31' },
                     { id: 'e2', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Core-2', ipAddress: '10.10.3.7/31' },
@@ -14553,12 +14560,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         vniBase: 10000,
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -14567,7 +14575,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.2.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.2/31' },
@@ -14576,7 +14584,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 140, y: 240,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -14587,7 +14595,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 500, y: 240,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.3/31' },
@@ -14676,6 +14684,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -14684,7 +14693,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -14693,7 +14702,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.2.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.2/31' },
@@ -14702,7 +14711,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 140, y: 240,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -14713,7 +14722,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 500, y: 240,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.3/31' },
@@ -14745,6 +14754,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         oismEnabled: true,
         irbEnabled: true,
         irbMode: 'symmetric',
@@ -14755,7 +14765,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -14765,7 +14775,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -14776,7 +14786,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Multicast-A' }, { id: 200, name: 'Multicast-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -14787,7 +14797,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Multicast-A' }, { id: 200, name: 'Multicast-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -14798,7 +14808,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Multicast-A' }, { id: 200, name: 'Multicast-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -14834,6 +14844,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -14842,7 +14853,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -14852,7 +14863,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -14863,7 +14874,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -14875,7 +14886,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -14887,7 +14898,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -14923,6 +14934,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         irbGatewayBase: '192.168',
@@ -14931,7 +14943,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -14941,7 +14953,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -14952,7 +14964,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -14963,7 +14975,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -14974,7 +14986,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -15011,6 +15023,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -15020,7 +15033,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -15030,7 +15043,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -15041,7 +15054,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -15052,7 +15065,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -15063,7 +15076,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -15104,6 +15117,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         irbGatewayBase: '192.168',
@@ -15113,7 +15127,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -15124,7 +15138,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
@@ -15136,7 +15150,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -15147,7 +15161,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -15158,7 +15172,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }, { id: 300, name: 'DB' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -15197,6 +15211,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         macVrfEnabled: true,
         irbEnabled: true,
         irbMode: 'symmetric',
@@ -15207,7 +15222,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.11/32', asn: 64554, role: 'spine',
+                loopbackIp: '172.16.7.11/32', asn: 64554, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.15.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.17.1/24' },
@@ -15216,7 +15231,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.12/32', asn: 64555, role: 'spine',
+                loopbackIp: '172.16.7.12/32', asn: 64555, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.16.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.18.1/24' },
@@ -15226,7 +15241,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 140, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.7/32', asn: 64552, role: 'leaf',
+                loopbackIp: '172.16.7.7/32', asn: 64552, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Isolated-A' }, { id: 103, name: 'Shared-Web' }, { id: 104, name: 'Shared-App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.15.2/24' },
@@ -15238,7 +15253,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 540, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.8/32', asn: 64553, role: 'leaf',
+                loopbackIp: '172.16.7.8/32', asn: 64553, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Isolated-A' }, { id: 103, name: 'Shared-Web' }, { id: 104, name: 'Shared-App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.17.2/24' },
@@ -15274,6 +15289,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         macVrfEnabled: true,
         irbEnabled: false,
         vniBase: 50000,
@@ -15282,7 +15298,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.11/32', asn: 64554, role: 'spine',
+                loopbackIp: '172.16.7.11/32', asn: 64554, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.15.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.17.1/24' },
@@ -15293,7 +15309,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 520, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.12/32', asn: 64555, role: 'spine',
+                loopbackIp: '172.16.7.12/32', asn: 64555, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.16.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.18.1/24' },
@@ -15305,7 +15321,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.7/32', asn: 64552, role: 'leaf',
+                loopbackIp: '172.16.7.7/32', asn: 64552, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Tenant-A' }, { id: 102, name: 'Tenant-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.15.2/24' },
@@ -15316,7 +15332,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 300, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.8/32', asn: 64553, role: 'leaf',
+                loopbackIp: '172.16.7.8/32', asn: 64553, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Tenant-A' }, { id: 102, name: 'Tenant-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.17.2/24' },
@@ -15327,7 +15343,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-5', x: 440, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.51/32', asn: 65051, role: 'leaf',
+                loopbackIp: '172.16.7.51/32', asn: 65051, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Tenant-A' }, { id: 102, name: 'Tenant-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.220.2/24' },
@@ -15338,7 +15354,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-6', x: 640, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.52/32', asn: 65052, role: 'leaf',
+                loopbackIp: '172.16.7.52/32', asn: 65052, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Tenant-A' }, { id: 102, name: 'Tenant-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.221.2/24' },
@@ -15384,6 +15400,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         macVrfEnabled: true,
         irbEnabled: true,
         irbMode: 'symmetric',
@@ -15394,7 +15411,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.11/32', asn: 64554, role: 'spine',
+                loopbackIp: '172.16.7.11/32', asn: 64554, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.15.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.17.1/24' },
@@ -15405,7 +15422,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 520, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.12/32', asn: 64555, role: 'spine',
+                loopbackIp: '172.16.7.12/32', asn: 64555, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.16.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.18.1/24' },
@@ -15417,7 +15434,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.7/32', asn: 64552, role: 'leaf',
+                loopbackIp: '172.16.7.7/32', asn: 64552, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 103, name: 'Web' }, { id: 104, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.15.2/24' },
@@ -15428,7 +15445,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 300, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.8/32', asn: 64553, role: 'leaf',
+                loopbackIp: '172.16.7.8/32', asn: 64553, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 103, name: 'Web' }, { id: 104, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.17.2/24' },
@@ -15439,7 +15456,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 440, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.9/32', asn: 64556, role: 'leaf',
+                loopbackIp: '172.16.7.9/32', asn: 64556, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 103, name: 'Web' }, { id: 104, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.19.2/24' },
@@ -15450,7 +15467,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-4', x: 640, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.10/32', asn: 64557, role: 'leaf',
+                loopbackIp: '172.16.7.10/32', asn: 64557, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 103, name: 'Web' }, { id: 104, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.21.2/24' },
@@ -15493,6 +15510,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         macVrfEnabled: true,
         irbEnabled: true,
         irbMode: 'symmetric',
@@ -15503,7 +15521,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 280, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.11/32', asn: 64554, role: 'spine',
+                loopbackIp: '172.16.7.11/32', asn: 64554, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.15.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.17.1/24' },
@@ -15514,7 +15532,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 560, y: 60,
                 vendor: 'Juniper', model: 'QFX10002-36Q', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.12/32', asn: 64555, role: 'spine',
+                loopbackIp: '172.16.7.12/32', asn: 64555, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '192.168.16.1/24' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '192.168.18.1/24' },
@@ -15526,7 +15544,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.7/32', asn: 64552, role: 'leaf',
+                loopbackIp: '172.16.7.7/32', asn: 64552, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Isolated-A' }, { id: 102, name: 'Isolated-B' }, { id: 103, name: 'Shared-Web' }, { id: 104, name: 'Shared-App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.15.2/24' },
@@ -15539,7 +15557,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 300, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.8/32', asn: 64553, role: 'leaf',
+                loopbackIp: '172.16.7.8/32', asn: 64553, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 103, name: 'Shared-Web' }, { id: 104, name: 'Shared-App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.17.2/24' },
@@ -15551,7 +15569,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-5', x: 500, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.51/32', asn: 65051, role: 'leaf',
+                loopbackIp: '172.16.7.51/32', asn: 65051, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Isolated-A' }, { id: 102, name: 'Isolated-B' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.220.2/24' },
@@ -15563,7 +15581,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-6', x: 700, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '172.16.7.52/32', asn: 65052, role: 'leaf',
+                loopbackIp: '172.16.7.52/32', asn: 65052, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 101, name: 'Isolated-A' }, { id: 102, name: 'Isolated-B' }, { id: 103, name: 'Shared-Web' }, { id: 104, name: 'Shared-App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '192.168.221.2/24' },
@@ -15612,6 +15630,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -15620,7 +15639,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1a', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-1b', ipAddress: '10.10.2.0/31' },
@@ -15631,7 +15650,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 520, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1a', ipAddress: '10.10.5.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-1b', ipAddress: '10.10.6.0/31' },
@@ -15643,7 +15662,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1a', x: 80, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -15654,7 +15673,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1b', x: 280, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -15666,7 +15685,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2a', x: 440, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -15677,7 +15696,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2b', x: 640, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.14/32', asn: 65014, role: 'leaf',
+                loopbackIp: '10.0.0.14/32', asn: 65014, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.4.1/31' },
@@ -15875,6 +15894,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -15884,7 +15904,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 260, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -15895,7 +15915,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 520, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.5.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.6.0/31' },
@@ -15907,7 +15927,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 120, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -15918,7 +15938,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 340, y: 260,
                 vendor: 'Juniper', model: 'QFX5120-48Y', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -15930,7 +15950,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Border-Leaf-1', x: 520, y: 260,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.21/32', asn: 65021, role: 'border-leaf',
+                loopbackIp: '10.0.0.21/32', asn: 65021, overlayAsn: 65000, role: 'border-leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -15941,7 +15961,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Border-Leaf-2', x: 700, y: 260,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.22/32', asn: 65022, role: 'border-leaf',
+                loopbackIp: '10.0.0.22/32', asn: 65022, overlayAsn: 65000, role: 'border-leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.4.1/31' },
@@ -15953,7 +15973,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'router', label: 'WAN-Router', x: 620, y: 60,
                 vendor: 'Juniper', model: 'MX304', switchFamily: 'MX',
-                loopbackIp: '10.99.0.1/32', asn: 65500, role: 'spine',
+                loopbackIp: '10.99.0.1/32', asn: 65500, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to BL-1', ipAddress: '10.99.1.1/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to BL-2', ipAddress: '10.99.2.1/31' },
@@ -16127,6 +16147,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16134,7 +16155,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -16143,7 +16164,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'e1', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -16152,7 +16173,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
-                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16162,7 +16183,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
-                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16172,7 +16193,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
-                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Arista', model: '7050X3-48YC12', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16281,6 +16302,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16288,7 +16310,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Nokia', model: '7220 IXR-D3L', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Nokia', model: '7220 IXR-D3L', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -16297,7 +16319,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
-                vendor: 'Nokia', model: '7220 IXR-D3L', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Nokia', model: '7220 IXR-D3L', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'e1', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -16306,7 +16328,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
-                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16316,7 +16338,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
-                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16326,7 +16348,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
-                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D2L', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16364,6 +16386,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'multi-vendor',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16372,7 +16395,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -16382,7 +16405,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Juniper', model: 'QFX5130-32CD', switchFamily: 'QFX',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -16392,7 +16415,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Arista', model: '7050X3-48YC12',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16403,7 +16426,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Arista', model: '7050X3-48YC12',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16414,7 +16437,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Arista', model: '7050X3-48YC12',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16448,6 +16471,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'multi-vendor',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16456,7 +16480,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -16466,7 +16490,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -16476,7 +16500,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Nokia', model: '7220 IXR-D2L',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16487,7 +16511,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Nokia', model: '7220 IXR-D2L',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16498,7 +16522,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Nokia', model: '7220 IXR-D2L',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16612,6 +16636,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16620,7 +16645,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -16630,7 +16655,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 480, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.4.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.5.0/31' },
@@ -16640,7 +16665,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16651,7 +16676,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16662,7 +16687,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16696,6 +16721,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -16704,7 +16730,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1a', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-1b', ipAddress: '10.10.2.0/31' },
@@ -16715,7 +16741,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-2', x: 520, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1a', ipAddress: '10.10.5.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-1b', ipAddress: '10.10.6.0/31' },
@@ -16727,7 +16753,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1a', x: 100, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -16739,7 +16765,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1b', x: 280, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.12/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
@@ -16752,7 +16778,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2a', x: 440, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.13/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.13/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.3.1/31' },
@@ -16764,7 +16790,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2b', x: 620, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.14/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.14/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.4.1/31' },
@@ -16992,12 +17018,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
@@ -17007,7 +17034,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -17017,7 +17044,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17027,7 +17054,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17037,7 +17064,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17070,12 +17097,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
                     { id: 'e1', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.0.2/31' },
@@ -17084,7 +17112,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Arista', model: '7280R3', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -17093,7 +17121,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17103,7 +17131,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17113,7 +17141,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Arista', model: '7050X3', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1', enabled: true, speed: '25G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17146,12 +17174,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
@@ -17161,7 +17190,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -17171,7 +17200,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17181,7 +17210,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17191,7 +17220,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17224,12 +17253,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
@@ -17239,7 +17269,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -17249,7 +17279,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17259,7 +17289,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17269,7 +17299,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17302,12 +17332,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'asymmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
@@ -17317,7 +17348,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
@@ -17327,7 +17358,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17337,7 +17368,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17347,7 +17378,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17380,12 +17411,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.0.2/31' },
@@ -17394,7 +17426,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Cisco', model: 'Nexus 9364C', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -17403,7 +17435,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17413,7 +17445,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17423,7 +17455,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Cisco', model: 'Nexus 93180YC-EX', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17456,12 +17488,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
                     { id: 'e1', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.0.2/31' },
@@ -17470,7 +17503,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'Nokia', model: '7250 IXR-10', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'ethernet-1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -17479,7 +17512,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17489,7 +17522,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17499,7 +17532,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'Nokia', model: '7220 IXR-D3', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'ethernet-1/1', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17532,12 +17565,13 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         nodes: [
             {
                 type: 'switch', label: 'Spine-1', x: 200, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.0.0/31' },
                     { id: 'e1', label: 'Ethernet4', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.0.2/31' },
@@ -17546,7 +17580,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Spine-2', x: 440, y: 60,
-                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.2/32', asn: 65002, role: 'spine',
+                vendor: 'SONiC', model: 'Edgecore AS7726-32X', loopbackIp: '10.0.0.2/32', asn: 65002, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet0', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet4', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.1.2/31' },
@@ -17555,7 +17589,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-1', x: 80, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.1/31' },
@@ -17565,7 +17599,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-2', x: 320, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.3/31' },
@@ -17575,7 +17609,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             },
             {
                 type: 'switch', label: 'Leaf-3', x: 560, y: 280,
-                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.13/32', asn: 65013, role: 'leaf',
+                vendor: 'SONiC', model: 'Edgecore AS7326-56X', loopbackIp: '10.0.0.13/32', asn: 65013, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Tenant-A' }, { id: 200, name: 'Tenant-B' }, { id: 999, name: 'Native' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet48', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.0.5/31' },
@@ -17846,6 +17880,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         category: 'datacenter',
         underlayProtocol: 'ebgp',
         overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
         irbEnabled: true,
         irbMode: 'symmetric',
         irbGatewayBase: '192.168',
@@ -17854,7 +17889,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Spine-1', x: 320, y: 60,
                 vendor: 'Cisco', model: 'Nexus 9364C', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.1/32', asn: 65001, role: 'spine',
+                loopbackIp: '10.0.0.1/32', asn: 65001, overlayAsn: 65000, role: 'spine',
                 ports: [
                     { id: 'e0', label: 'Ethernet1/1', enabled: true, speed: '100G', description: 'to Leaf-1', ipAddress: '10.10.1.0/31' },
                     { id: 'e1', label: 'Ethernet1/2', enabled: true, speed: '100G', description: 'to Leaf-2', ipAddress: '10.10.2.0/31' },
@@ -17863,7 +17898,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-1', x: 140, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.11/32', asn: 65011, role: 'leaf',
+                loopbackIp: '10.0.0.11/32', asn: 65011, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.1.1/31' },
@@ -17873,7 +17908,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
             {
                 type: 'switch', label: 'Leaf-2', x: 500, y: 260,
                 vendor: 'Cisco', model: 'Nexus 93180YC-FX', switchFamily: 'Nexus',
-                loopbackIp: '10.0.0.12/32', asn: 65012, role: 'leaf',
+                loopbackIp: '10.0.0.12/32', asn: 65012, overlayAsn: 65000, role: 'leaf',
                 vlans: [{ id: 100, name: 'Web' }, { id: 200, name: 'App' }],
                 ports: [
                     { id: 'e0', label: 'Ethernet1/49', enabled: true, speed: '100G', description: 'to Spine-1', ipAddress: '10.10.2.1/31' },
