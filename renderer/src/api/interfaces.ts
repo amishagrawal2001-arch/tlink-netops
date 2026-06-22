@@ -4138,6 +4138,127 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
         ],
     },
 
+    // ─── Juniper EVPN Type-5 Stitching — minimal QFX5240 (2 leaf + 1 spine) ──
+
+    {
+        id: 'jnpr-evpn-t5-stitching-qfx5240-mini',
+        name: 'Juniper T5 Stitching — QFX5240 mini (2 leaf + 1 spine)',
+        description: '1 QFX5240 spine acting as the interconnect gateway (iGW) + 2 QFX5240 leaves as DC VTEPs + 2 hosts. Single T5-VRF (vni 70101) on the leaves; iGW spine re-originates the T5 prefixes onto the interconnect VNI 80101 with target:111:111. Demonstrates the per-VRF interconnect{} stanza + domain-path-id loop prevention from the EVPN Type-5 Stitching with Domain-Path sample doc. Pair with the "EVPN Type-5 Stitching (Domain-Path)" service profile for the canonical fabric defaults.',
+        icon: '🧵',
+        category: 'dci',
+        kind: 'container',
+        tags: ['evpn', 'vxlan', 'type-5', 'stitching', 'qfx5240', 'mini', 'dci', 'domain-path'],
+        version: '1.0.0',
+        underlayProtocol: 'ebgp',
+        overlayEnabled: true,
+        overlayProtocol: 'ibgp-fullmesh',
+        irbEnabled: true,
+        irbMode: 'symmetric',
+        macVrfEnabled: true,
+        macVrfServiceType: 'vlan-aware',
+        vniBase: 10000,
+        irbGatewayBase: '192.168',
+        nodes: [
+            // ── Spine acting as iGW (interconnect gateway for T5 stitching) ──
+            {
+                type: 'switch', label: 'spine1-igw', x: 380, y: 80,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.0.1/24',
+                loopbackIp: '10.0.0.1/32',
+                loopbackIpSecondary: '10.0.0.101/32',  // lo0.1 — interconnect-facing
+                asn: 4200000001,
+                role: 'border-leaf',                    // border-leaf so it carries the interconnect stanza
+                description: 'QFX5240 iGW — re-originates T5-VRF-A from leaves (vni 70101) onto interconnect VNI 80101. lo0 = DC-side, lo0.1 = interco-side. domain-path-id 65000:1:evpn (DC) → 65000:2:evpn-dci (interco).',
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to leaf1', ipAddress: '10.10.0.0/31' },
+                    { id: 'et1', label: 'et-0/0/1', enabled: true, speed: '400G', description: 'to leaf2', ipAddress: '10.10.0.2/31' },
+                    { id: 'et2', label: 'et-0/0/2', enabled: true, speed: '400G', description: 'to interconnect (remote DC iGW)' },
+                ],
+            },
+            // ── Leaves (DC VTEPs hosting T5-VRF-A) ─────────────────────────────
+            {
+                type: 'switch', label: 'leaf1', x: 200, y: 260,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.0.11/24',
+                loopbackIp: '10.0.0.11/32',
+                asn: 4200001001,
+                role: 'leaf',
+                description: 'DC leaf — T5-VRF-A vni 70101, tenant subnet 192.168.101.0/24, IRB irb.101 bound to the VRF. Per-domain RT target:65101:200001.',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.0.1/31' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'host net 192.168.101.0/24', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            {
+                type: 'switch', label: 'leaf2', x: 560, y: 260,
+                vendor: 'Juniper', model: 'QFX5240-64OD', switchFamily: 'QFX',
+                mgmtIp: '172.16.0.12/24',
+                loopbackIp: '10.0.0.12/32',
+                asn: 4200001002,
+                role: 'leaf',
+                description: 'DC leaf — T5-VRF-A vni 70101, tenant subnet 192.168.102.0/24, IRB irb.101 bound to the VRF.',
+                vlans: [
+                    { id: 10, name: 'MGMT' },
+                    { id: 101, name: 'tenant-a' },
+                ],
+                ports: [
+                    { id: 'et0', label: 'et-0/0/0', enabled: true, speed: '400G', description: 'to spine1-igw', ipAddress: '10.10.0.3/31' },
+                    { id: 'xe0', label: 'xe-0/0/0', enabled: true, speed: '25G', description: 'host net 192.168.102.0/24', vlanMode: 'access', vlan: 101 },
+                ],
+            },
+            // ── Hosts behind each leaf ──────────────────────────────────────────
+            { type: 'server', label: 'host1', x: 200, y: 440,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.101.10/24' }] },
+            { type: 'server', label: 'host2', x: 560, y: 440,
+                ports: [{ id: 'eth0', label: 'eth0', enabled: true, ipAddress: '192.168.102.10/24' }] },
+        ],
+        links: [
+            // Spine ↔ leaves
+            { sourceNode: 0, sourcePort: 'et0', targetNode: 1, targetPort: 'et0' },
+            { sourceNode: 0, sourcePort: 'et1', targetNode: 2, targetPort: 'et0' },
+            // Leaves ↔ hosts
+            { sourceNode: 1, sourcePort: 'xe0', targetNode: 3, targetPort: 'eth0' },
+            { sourceNode: 2, sourcePort: 'xe0', targetNode: 4, targetPort: 'eth0' },
+        ],
+        vrfs: [
+            {
+                id: 't5-vrf-a',
+                name: 'T5-VRF-A',
+                instanceType: 'vrf',
+                routingVni: 70101,
+                routeDistinguisher: '<loopback>:1',     // per-node RD substituted at emit time
+                vrfTarget: 'target:65101:200001',       // per-domain unique RT (sample doc convention)
+                domainId: '65000:1:evpn',               // D_PATH for DC domain
+                // Leaves AND the iGW host the VRF (instance + IRB binding).
+                // Only the iGW carries the interconnect{} block — it re-
+                // originates T5 prefixes onto the interco VNI for stitching.
+                memberNodes: [0, 1, 2],
+                interconnectNodes: [0],
+                vlans: [101],                            // IRB irb.101 binds into the VRF
+                exportPolicy: 't5-export',
+                interconnect: {
+                    routingVni: 80101,
+                    vrfTarget: 'target:111:111',         // interconnect-domain shared RT
+                    routeDistinguisher: '<loopback1>:2', // lo0.1-based for interco-side
+                    domainId: '65000:2:evpn-dci',
+                },
+                description: 'Single tenant DC VRF stitched at the iGW spine onto the interco VNI 80101. The leaves run T5-VRF-A as a regular EVPN-T5 instance; the spine re-originates the T5 NLRI for cross-domain reachability.',
+            },
+        ],
+        policies: [
+            {
+                name: 't5-export',
+                terms: [
+                    { name: '1', from: { protocol: 'evpn' }, then: { action: 'accept' } },
+                ],
+            },
+        ],
+    },
+
     // ─── Juniper IPv6 Templates ─────────────────────────────────────────────────
 
     {
