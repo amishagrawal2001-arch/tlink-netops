@@ -594,8 +594,12 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.stagingSnmpLocation        = ns.snmp?.location ?? ''
         this.stagingBannerLogin         = ns.banner?.login ?? ''
         this.stagingMsg                 = ''
-        // Reset Map-from-Inventory chip — previous node's result is stale.
+        // Reset Map-from-Inventory state — previous node's result is stale.
         this.mapFromInventoryMsg        = null
+        this.selectedInventoryHost      = ''
+        // Pre-populate the inventory dropdown so it's clickable on first
+        // interaction without waiting for refreshInventoryOptions to land.
+        this.refreshInventoryOptions()
 
         // Auto-fetch host interfaces when selecting a host port node
         if (this.node.type === 'host' && !this.hostInterfaces.length) {
@@ -2225,24 +2229,80 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.svc.updateNodeConfig(this.nodeId, { sshPassword: this.sshPassword })
     }
 
-    /** Status pill for the "Map from Inventory" button — null = idle, else
-     *  a short {ok, text} the template renders as a small chip next to the
-     *  button. Cleared on the next click or node change. */
+    /** Status pill for the Map-from-Inventory controls — null = idle, else
+     *  a short {ok, text} the template renders as a small chip below the
+     *  controls. Cleared on the next action or node change. */
     mapFromInventoryMsg: { ok: boolean; text: string } | null = null
 
+    /** Snapshot of the inventory cache used to populate the dropdown.
+     *  Loaded once per node-switch (ngOnInit + _loadNode) and refreshed
+     *  every time the user opens the dropdown so a Device-Mapper edit
+     *  made earlier in this same session shows up. */
+    inventoryDropdownOptions: ReadonlyArray<{
+        hostname: string; mgmtIp: string; vendor: string; model: string; label: string;
+    }> = []
+
+    /** Currently-selected inventory hostname in the dropdown. Bound to
+     *  ngModel; reset to '' after a successful pick so the dropdown can
+     *  be opened cleanly the next time. */
+    selectedInventoryHost = ''
+
+    /** Refresh the inventory dropdown — called on dropdown open and on
+     *  successful map so the list reflects the latest Device-Mapper state. */
+    async refreshInventoryOptions (): Promise<void> {
+        this._inventoryCache = null
+        await this._ensureInventoryLoaded()
+        type InvRec = import('../services/inventory-creds').InventoryRecord
+        const inv: InvRec[] = this._inventoryCache ?? []
+        // Hostname-sorted for a deterministic, scannable list. mgmtIp /
+        // vendor / model surface in the option label so the user can tell
+        // duplicates apart at a glance.
+        this.inventoryDropdownOptions = inv
+            .filter(d => d.hostname || d.mgmtIp)
+            .map(d => {
+                const host = (d.hostname ?? '').trim()
+                const ip = (d.mgmtIp ?? '').split('/')[0].trim()
+                const vendor = (d.vendor ?? '').trim()
+                const model = (d.model ?? '').trim()
+                const meta = [ip && `${ip}`, vendor && model ? `${vendor} ${model}` : (vendor || model)]
+                    .filter(Boolean).join(' · ')
+                const label = meta ? `${host || ip} — ${meta}` : (host || ip)
+                return { hostname: host, mgmtIp: ip, vendor, model, label }
+            })
+            .sort((a, b) => a.label.localeCompare(b.label))
+        this.cdr.markForCheck()
+    }
+
+    /** Dropdown pick handler — finds the chosen inventory record by
+     *  hostname (the option's value) and applies it to the node. */
+    async onInventoryDropdownChange (hostname: string): Promise<void> {
+        this.selectedInventoryHost = hostname
+        if (!hostname) { return }
+        await this._ensureInventoryLoaded()
+        const rec = (this._inventoryCache ?? []).find(d => (d.hostname ?? '') === hostname)
+        if (!rec) {
+            this.mapFromInventoryMsg = { ok: false, text: `Picked "${hostname}" but no matching inventory record — refresh and try again.` }
+            this.cdr.markForCheck()
+            return
+        }
+        this._applyInventoryRecord(rec, 'hostname')
+        // Clear the dropdown so the next open starts fresh.
+        this.selectedInventoryHost = ''
+    }
+
     /**
-     * Map this node to a saved Device-Mapper inventory record using whatever
-     * is in the Info-tab fields right now:
+     * Look up the saved Device-Mapper inventory by the Info-tab fields:
      *   1. Prefer mgmtIp match (split off any /prefix, case-insensitive)
      *   2. Fall back to hostname match against draft.label
      * On match, copy vendor / model / SSH creds onto the node draft and
-     * persist. Mirrors the Device Mapper's "Apply Mapping" output so the two
-     * paths stay in sync. Surfaces a small chip with the result.
+     * persist. Surfaces a small chip with the result.
+     *
+     * For the fresh-template case where the node label ("leaf1") won't
+     * exist in inventory, use the dropdown instead — picking a record
+     * routes through _applyInventoryRecord with the same field copy logic.
      */
     async mapFromInventory (): Promise<void> {
         if (!this.nodeId) { return }
-        // Force a fresh inventory read — the cache may be stale relative to
-        // a Device-Mapper edit made in this same session.
         this._inventoryCache = null
         await this._ensureInventoryLoaded()
         type InvRec = import('../services/inventory-creds').InventoryRecord
@@ -2272,22 +2332,37 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             this.mapFromInventoryMsg = {
                 ok: false,
                 text: tried
-                    ? `No inventory match for ${tried}. Check Device Mapper / Inventory.`
-                    : 'Enter a Mgmt IP or hostname first, then click Map.',
+                    ? `No inventory match for ${tried}. Pick from the dropdown below, or add this device to inventory via Device Mapper.`
+                    : 'Enter a Mgmt IP / hostname or pick from the dropdown below.',
             }
             this.cdr.markForCheck()
             return
         }
 
-        // Build the per-field patch. Keep existing node values when the
-        // inventory entry has nothing to offer — don't blank out a vendor
-        // the user set manually just because the CSV row was sparse.
+        this._applyInventoryRecord(match, matchedBy)
+    }
+
+    /** Common path: write an inventory record onto the node + draft. */
+    private _applyInventoryRecord (
+        match: import('../services/inventory-creds').InventoryRecord,
+        matchedBy: 'mgmtIp' | 'hostname',
+    ): void {
+        if (!this.nodeId) { return }
+        const mgmtIpRaw = (this.draft.mgmtIp ?? '').split('/')[0].trim()
+
+        // Keep existing node values when the inventory entry has nothing
+        // to offer — don't blank out a vendor the user set manually just
+        // because the CSV row was sparse.
         const patch: Partial<TopologyNode> = {
             mapped: true,
             mappedBy: matchedBy,
         }
         const incomingIp = (match.mgmtIp ?? '').split('/')[0].trim()
-        if (incomingIp && !mgmtIp) { patch.mgmtIp = incomingIp }
+        // When the user picked from the dropdown, mgmtIp on the node may be
+        // empty or different — adopt the inventory's mgmtIp in that case.
+        // When mgmtIp was the lookup key, the user's typed value already
+        // matches so we don't overwrite it.
+        if (incomingIp && !mgmtIpRaw) { patch.mgmtIp = incomingIp }
         if (match.vendor)          { patch.vendor = match.vendor }
         if (match.model)           { patch.model = match.model }
         if (match.sshUsername)     { patch.sshUsername = match.sshUsername }
@@ -2295,12 +2370,9 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         if (match.serialNumber)    { patch.serialNumber = match.serialNumber }
         if (match.sourceId)        { patch.sourceId = match.sourceId }
 
-        // Mirror onto the draft so the UI updates immediately.
         Object.assign(this.draft, patch)
         if (match.sshPassword) { this.sshPassword = match.sshPassword }
         this.svc.updateNodeConfig(this.nodeId, patch)
-
-        // vendor/model can affect emitted config (vendor command map, etc.).
         this.svc.regenerateConfigs()
 
         this.mapFromInventoryMsg = {

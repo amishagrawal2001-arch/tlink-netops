@@ -84,17 +84,32 @@
         (keydown)='onInfoKeydown($event, "mgmtIp")'
       )
 
-    //- Map from saved Device-Mapper inventory using current Mgmt IP / Host.
-    //- Lookup order: mgmtIp first, then node label as hostname. On hit,
-    //- copies vendor / model / SSH creds onto the node and persists.
+    //- Map from saved Device-Mapper inventory. Two paths:
+    //-   1. Dropdown — pick any saved device. Adopts its mgmtIp + vendor +
+    //-      model + SSH creds. Works for fresh template nodes whose labels
+    //-      (e.g. "leaf1") don't match real device hostnames.
+    //-   2. Button — looks up by the Mgmt IP / Host already typed above.
+    //-      Useful when the user knows the device's mgmt IP but the
+    //-      hostname won't match.
     .form-row.map-from-inv-row(*ngIf='!isHostNode && !isBridgeNode')
-      button.btn-secondary(
+      label.form-label.map-from-inv-label Map to inventory
+      select.form-input.map-from-inv-select(
+        [ngModel]='selectedInventoryHost',
+        (ngModelChange)='onInventoryDropdownChange($event)',
+        (focus)='refreshInventoryOptions()',
+        [disabled]='!inventoryDropdownOptions.length',
+        [title]='inventoryDropdownOptions.length ? "Pick a saved Device-Mapper device — copies its mgmt IP + vendor + model + SSH creds onto this node." : "No saved devices — add some via Device Mapper first."'
+      )
+        option(value='')
+          | {{ inventoryDropdownOptions.length ? "— Pick a saved device (" + inventoryDropdownOptions.length + ") —" : "— No saved devices — add via Device Mapper —" }}
+        option(*ngFor='let d of inventoryDropdownOptions', [value]='d.hostname') {{ d.label }}
+      button.btn-secondary.map-from-inv-btn(
         type='button',
-        title='Look up the saved Device-Mapper inventory by Mgmt IP first, then by hostname (this node\'s label). On match, copies vendor / model / SSH username / SSH password onto the node.',
+        title='Look up inventory by the Mgmt IP / Host above (falls back to this node\'s label as hostname). Use when the device is in inventory but the dropdown is long.',
         (click)='mapFromInventory()'
-      ) 🔗 Map from Inventory
+      ) 🔗 Match by IP / Host
+    .form-row.map-from-inv-chip-row(*ngIf='mapFromInventoryMsg && !isHostNode && !isBridgeNode')
       span.map-from-inv-chip(
-        *ngIf='mapFromInventoryMsg',
         [class.ok]='mapFromInventoryMsg.ok',
         [class.err]='!mapFromInventoryMsg.ok'
       ) {{ mapFromInventoryMsg.text }}

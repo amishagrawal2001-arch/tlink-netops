@@ -395,6 +395,25 @@ $radius:      6px;
     flex-wrap: wrap;
 }
 
+.map-from-inv-label {
+    flex: 0 0 auto;
+    min-width: 90px;
+}
+
+.map-from-inv-select {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.map-from-inv-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.map-from-inv-chip-row {
+    margin-top: -4px;
+}
+
 .map-from-inv-chip {
     font-size: 11px;
     line-height: 1.4;
