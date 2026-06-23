@@ -3755,9 +3755,56 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
     // ── Config push to device / container ────────────────────────────────────
 
-    configPushing = false
-    configPushOutput: string | null = null
-    configPushConfirm = false
+    /** Per-node push state — keyed by nodeId so an in-flight push on
+     *  leaf1 doesn't block leaf2's push, and so leaf1's result text
+     *  doesn't surface on whichever node the side panel is currently
+     *  showing. The component instance is shared across nodes (Input
+     *  change, not re-mount), so before this Map the four push fields
+     *  were a single shared singleton — concurrent / out-of-order
+     *  pushes silently mixed up state. */
+    private _pushStateByNode = new Map<string, {
+        pushing: boolean
+        output: string | null
+        confirm: boolean
+        validation: ValidationResult | null
+        stagingPushing: boolean
+        stagingOutput: string | null
+    }>()
+
+    private _getPushState (nodeId: string) {
+        let s = this._pushStateByNode.get(nodeId)
+        if (!s) {
+            s = {
+                pushing: false,
+                output: null,
+                confirm: false,
+                validation: null,
+                stagingPushing: false,
+                stagingOutput: null,
+            }
+            this._pushStateByNode.set(nodeId, s)
+        }
+        return s
+    }
+
+    get configPushing (): boolean {
+        return !!(this.nodeId && this._pushStateByNode.get(this.nodeId)?.pushing)
+    }
+    get configPushOutput (): string | null {
+        if (!this.nodeId) { return null }
+        return this._pushStateByNode.get(this.nodeId)?.output ?? null
+    }
+    set configPushOutput (v: string | null) {
+        if (!this.nodeId) { return }
+        this._getPushState(this.nodeId).output = v
+    }
+    get configPushConfirm (): boolean {
+        return !!(this.nodeId && this._pushStateByNode.get(this.nodeId)?.confirm)
+    }
+    set configPushConfirm (v: boolean) {
+        if (!this.nodeId) { return }
+        this._getPushState(this.nodeId).confirm = v
+    }
     /** When true, the next push prepends vendor-aware top-of-hierarchy
      *  delete statements before the set lines — same wipe-and-replace path
      *  as the right-click "Push Config" dialog + canvas-menu "Replace All
@@ -3869,9 +3916,18 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         return 'Push to Device'
     }
 
-    /** Validation result for the staged config — recomputed when the user
-     *  hits Push so the inline confirmation panel can show issues. */
-    pushValidation: ValidationResult | null = null
+    /** Validation result for the staged config — recomputed when the
+     *  user hits Push so the inline confirmation panel can show issues.
+     *  Per-node via _pushStateByNode so a stale validation result from
+     *  one node doesn't surface on another. */
+    get pushValidation (): ValidationResult | null {
+        if (!this.nodeId) { return null }
+        return this._pushStateByNode.get(this.nodeId)?.validation ?? null
+    }
+    set pushValidation (v: ValidationResult | null) {
+        if (!this.nodeId) { return }
+        this._getPushState(this.nodeId).validation = v
+    }
 
     confirmPushConfig (): void {
         // Lint the config first so the confirmation panel shows any issues
@@ -3896,18 +3952,32 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
     async executePushConfig (): Promise<void> {
         if (!this.node || !this.nodeId) { return }
+        // Snapshot — every state write below routes through this nodeId
+        // via _getPushState(targetNodeId), so a node-switch mid-push
+        // can't leak this push's progress / output onto a sibling node.
+        const targetNodeId = this.nodeId
+        const targetNode = this.node
+        const targetState = this._getPushState(targetNodeId)
+        const writeOutput = (text: string) => {
+            targetState.output = text
+            this.cdr.markForCheck()
+        }
+        const writePushing = (b: boolean) => {
+            targetState.pushing = b
+            this.cdr.markForCheck()
+        }
+
         const config = (this.draft.startupConfig ?? '').trim()
         if (!config) { return }
 
         // Auto-backup current running config before pushing
         if (this.canPushSsh && this.invSvc) {
-            try { await this.invSvc.backupConfig(this.nodeId, 'running', 'event') }
+            try { await this.invSvc.backupConfig(targetNodeId, 'running', 'event') }
             catch { /* backup failure should not block push */ }
         }
 
-        this.configPushing = true
-        this.configPushConfirm = false
-        this.cdr.markForCheck()
+        writePushing(true)
+        targetState.confirm = false
 
         const api = (window as any).netopsAPI
 
@@ -3921,19 +3991,18 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     kind: ctn.kind,
                     configLines,
                 })
-                this.configPushOutput = result.ok
+                writeOutput(result.ok
                     ? `✓ ${result.message}\n\n${result.output || ''}`
-                    : `✗ ${result.message}\n\n${result.output || ''}`
+                    : `✗ ${result.message}\n\n${result.output || ''}`)
             } else if (this.canPushSsh && api?.sshShellSession) {
                 // ── SSH push to physical device ──
-                const host = (this.node.mgmtIp ?? '').split('/')[0].trim()
+                const host = (targetNode.mgmtIp ?? '').split('/')[0].trim()
                 // Resolve creds: node Info-tab fields → device inventory fallback.
                 await this._ensureInventoryLoaded()
                 const creds = this._resolveCreds()
                 if (creds.source === 'none') {
-                    this.configPushOutput = '✗ No SSH credentials — set on Info tab or in Device Mapper inventory.'
-                    this.configPushing = false
-                    this.cdr.markForCheck()
+                    writeOutput('✗ No SSH credentials — set on Info tab or in Device Mapper inventory.')
+                    writePushing(false)
                     return
                 }
                 const credSourceNote = creds.source === 'inventory'
@@ -3941,10 +4010,8 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     : ''
                 const username = creds.username
                 const password = creds.password
-                const vendorKey = (this.node.vendor ?? '').trim().toLowerCase()
-                // Pass username so Junos+root routes to shell-wrapped commands
-                // (`cli -c "configure"` instead of bare `configure`).
-                const cmds = getVendorCommands(vendorKey, this.node.model ?? '', username)
+                const vendorKey = (targetNode.vendor ?? '').trim().toLowerCase()
+                const cmds = getVendorCommands(vendorKey, targetNode.model ?? '', username)
                 const preamble = cmds.loadConfigPreamble ?? ['configure terminal']
                 const postamble = cmds.loadConfigPostamble ?? ['end', 'write memory']
 
@@ -3954,29 +4021,15 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     .filter((l: string) => !/^Building configuration/i.test(l))
                     .filter((l: string) => !/^Current configuration\s*:/i.test(l))
                     .filter((l: string) => !/^Last configuration change/i.test(l))
-                    // Strip `#` and `!` comments — Junos `load set terminal`
-                    // aborts on `#` with "unknown command: #" and chains
-                    // syntax errors after.
                     .filter((l: string) => !/^\s*[#!]/.test(l))
 
-                // Replace mode: derive top-of-hierarchy deletes from the new
-                // set body and prepend them so each feature is wiped before
-                // being re-built. detectMgmtInterfaces excludes whatever
-                // interface holds node.mgmtIp from the interface-wipe so the
-                // push doesn't drop the SSH session it's running over.
                 const baseDeletes = this.configPushReplace
                     ? deriveDeletesFromConfig(
                         configLines.join('\n'),
                         vendorKey,
-                        { preserveInterfaces: detectMgmtInterfaces(configLines.join('\n'), this.node.mgmtIp) },
+                        { preserveInterfaces: detectMgmtInterfaces(configLines.join('\n'), targetNode.mgmtIp) },
                     )
                     : []
-                // Deep Wipe — only meaningful with Replace mode on. Swap
-                // per-port `delete interfaces <name>` lines for a single
-                // `delete interfaces` (whole tree) so stale interface
-                // bindings from prior pushes can't conflict with the new
-                // IP assignments. _applyDeepWipe also appends a mgmt
-                // restore line so the commit doesn't drop SSH.
                 const deleteLines = this.configPushReplace && this.configPushDeepWipe
                     ? this._applyDeepWipe(baseDeletes, vendorKey)
                     : baseDeletes
@@ -3985,11 +4038,11 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 const backend = this._getBackendSvc()
                 let result: any
                 if (backend?.isConnected) {
-                    result = await backend.loadConfig(host, this.node.sshPort ?? 22, username, password, commands, 300)
+                    result = await backend.loadConfig(host, targetNode.sshPort ?? 22, username, password, commands, 300)
                 } else {
                     result = await api.sshShellSession({
                         host,
-                        port: this.node.sshPort ?? 22,
+                        port: targetNode.sshPort ?? 22,
                         username,
                         password,
                         timeoutMs: 60000,
@@ -3997,18 +4050,17 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                         delayMs: 300,
                     })
                 }
-                this.configPushOutput = result.ok
+                writeOutput(result.ok
                     ? `✓ Config pushed via SSH to ${host}${credSourceNote}\n\n${result.output || ''}`
-                    : `✗ SSH push failed: ${result.message || result.output || 'Unknown error'}${credSourceNote}`
+                    : `✗ SSH push failed: ${result.message || result.output || 'Unknown error'}${credSourceNote}`)
             } else {
-                this.configPushOutput = '✗ Cannot push: no running container or SSH credentials available'
+                writeOutput('✗ Cannot push: no running container or SSH credentials available')
             }
         } catch (err) {
-            this.configPushOutput = `✗ Error: ${(err as Error).message}`
+            writeOutput(`✗ Error: ${(err as Error).message}`)
         }
 
-        this.configPushing = false
-        this.cdr.markForCheck()
+        writePushing(false)
     }
 
     closePushOutput (): void {
@@ -4301,8 +4353,25 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     // ── Push Staging Only (Day-0 push, independent of fabric config) ──────────
-    stagingPushing = false
-    stagingPushOutput: string | null = null
+    /** Per-node staging push state — same isolation rationale as the
+     *  main push fields above. Without this, kicking off a staging push
+     *  on leaf1 then switching to leaf2 would surface leaf1's status
+     *  + result on leaf2's panel. */
+    get stagingPushing (): boolean {
+        return !!(this.nodeId && this._pushStateByNode.get(this.nodeId)?.stagingPushing)
+    }
+    set stagingPushing (v: boolean) {
+        if (!this.nodeId) { return }
+        this._getPushState(this.nodeId).stagingPushing = v
+    }
+    get stagingPushOutput (): string | null {
+        if (!this.nodeId) { return null }
+        return this._pushStateByNode.get(this.nodeId)?.stagingOutput ?? null
+    }
+    set stagingPushOutput (v: string | null) {
+        if (!this.nodeId) { return }
+        this._getPushState(this.nodeId).stagingOutput = v
+    }
     stagingPushPreview: string | null = null
     stagingCommitAfter = true
 
@@ -4366,62 +4435,69 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
      *  of the full startup config. Auto-backs up running config first. */
     async executePushStaging (): Promise<void> {
         if (!this.node || !this.nodeId || !this.node.vendor) { return }
+        // Snapshot — writes below go to this nodeId's state slot, not
+        // whichever node the side panel happens to be on after an
+        // await. Mirrors the pattern in executePushConfig.
+        const targetNodeId = this.nodeId
+        const targetNode   = this.node
+        const targetState  = this._getPushState(targetNodeId)
+        const writeOutput = (text: string) => {
+            targetState.stagingOutput = text
+            this.cdr.markForCheck()
+        }
+        const writePushing = (b: boolean) => {
+            targetState.stagingPushing = b
+            this.cdr.markForCheck()
+        }
 
         // Defense-in-depth: refuse unsupported vendors with a clear message.
-        if (!isSupportedStagingVendor(this.node.vendor)) {
-            this.stagingPushOutput = `✗ Vendor '${this.node.vendor}' is not yet supported by the staging builder. `
-                + `Supported: juniper, cisco, arista, hpe, dell, huawei, nokia, sonic, mikrotik, extreme.`
-            this.cdr.markForCheck()
+        if (!isSupportedStagingVendor(targetNode.vendor!)) {
+            writeOutput(`✗ Vendor '${targetNode.vendor}' is not yet supported by the staging builder. `
+                + `Supported: juniper, cisco, arista, hpe, dell, huawei, nokia, sonic, mikrotik, extreme.`)
             return
         }
 
         const merged = this._buildMergedStaging()
-        const cmds   = buildStagingPushCommands(this.node.vendor, merged, {
+        const cmds   = buildStagingPushCommands(targetNode.vendor!, merged, {
             commitAfter: this.stagingCommitAfter,
         })
         if (!cmds.length) {
-            this.stagingPushOutput = '✗ Nothing to push — staging block is empty.'
-            this.cdr.markForCheck()
+            writeOutput('✗ Nothing to push — staging block is empty.')
             return
         }
 
-        const confirmMsg = `Push Day-0 staging to "${this.node.label}"? `
+        const confirmMsg = `Push Day-0 staging to "${targetNode.label}"? `
             + `${cmds.length} command(s)${this.stagingCommitAfter ? ', will save to startup' : ', running config only'}.`
         if (!confirm(confirmMsg)) { return }
 
         // Auto-backup current running config first (best-effort).
         if (this.canPushSsh && this.invSvc) {
-            try { await this.invSvc.backupConfig(this.nodeId, 'running', 'event') }
+            try { await this.invSvc.backupConfig(targetNodeId, 'running', 'event') }
             catch { /* backup failure should not block push */ }
         }
 
-        this.stagingPushing = true
-        this.stagingPushOutput = null
-        this.cdr.markForCheck()
+        writePushing(true)
+        targetState.stagingOutput = null
 
         const api = (window as any).netopsAPI
         try {
             const ctn = this._findContainerForNode()
             if (ctn && ctn.state === 'running' && api?.clabPushConfig) {
-                // Container path — feed each line to the container CLI.
                 const result = await api.clabPushConfig({
                     containerName: ctn.name,
                     kind: ctn.kind,
                     configLines: cmds,
                 })
-                this.stagingPushOutput = result.ok
+                writeOutput(result.ok
                     ? `✓ Staging pushed to container ${ctn.name}\n\n${result.output || ''}`
-                    : `✗ Container push failed: ${result.message}\n\n${result.output || ''}`
+                    : `✗ Container push failed: ${result.message}\n\n${result.output || ''}`)
             } else if (this.canPushSsh && api?.sshShellSession) {
-                const host = (this.node.mgmtIp ?? '').split('/')[0].trim()
-                // Make sure inventory is loaded before resolving — handles the
-                // edge case where push is invoked before the lazy-load completes.
+                const host = (targetNode.mgmtIp ?? '').split('/')[0].trim()
                 await this._ensureInventoryLoaded()
                 const creds = this._resolveCreds()
                 if (creds.source === 'none') {
-                    this.stagingPushOutput = '✗ No SSH credentials — set on Info tab or in Device Mapper inventory.'
-                    this.stagingPushing = false
-                    this.cdr.markForCheck()
+                    writeOutput('✗ No SSH credentials — set on Info tab or in Device Mapper inventory.')
+                    writePushing(false)
                     return
                 }
                 const credSourceNote = creds.source === 'inventory'
@@ -4430,10 +4506,8 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 const username = creds.username
                 const password = creds.password
 
-                // For Junos, buildStagingPushCommands returns the multi-line list;
-                // wrap into a single `cli -c` invocation so the commit is atomic.
                 let commands: string[]
-                if (/^juniper/i.test(this.node.vendor)) {
+                if (/^juniper/i.test(targetNode.vendor!)) {
                     const body = cmds
                         .filter(c => c !== 'configure private' && c !== 'commit and-quit')
                         .join('; ')
@@ -4445,11 +4519,11 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 const backend = this._getBackendSvc()
                 let result: any
                 if (backend?.isConnected) {
-                    result = await backend.loadConfig(host, this.node.sshPort ?? 22, username, password, commands, 300)
+                    result = await backend.loadConfig(host, targetNode.sshPort ?? 22, username, password, commands, 300)
                 } else {
                     result = await api.sshShellSession({
                         host,
-                        port: this.node.sshPort ?? 22,
+                        port: targetNode.sshPort ?? 22,
                         username,
                         password,
                         timeoutMs: 60000,
@@ -4457,18 +4531,17 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                         delayMs: 300,
                     })
                 }
-                this.stagingPushOutput = result.ok
+                writeOutput(result.ok
                     ? `✓ Staging pushed via SSH to ${host}${credSourceNote}\n\n${result.output || ''}`
-                    : `✗ SSH push failed: ${result.message || result.output || 'Unknown error'}${credSourceNote}`
+                    : `✗ SSH push failed: ${result.message || result.output || 'Unknown error'}${credSourceNote}`)
             } else {
-                this.stagingPushOutput = '✗ Cannot push: no running container or SSH credentials available'
+                writeOutput('✗ Cannot push: no running container or SSH credentials available')
             }
         } catch (err) {
-            this.stagingPushOutput = `✗ Error: ${(err as Error).message}`
+            writeOutput(`✗ Error: ${(err as Error).message}`)
         }
 
-        this.stagingPushing = false
-        this.cdr.markForCheck()
+        writePushing(false)
     }
 
     // ── Notes tab ───────────────────────────────────────────────────────────
