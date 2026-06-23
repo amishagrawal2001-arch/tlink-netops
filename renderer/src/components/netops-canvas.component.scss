@@ -1712,6 +1712,26 @@ netops-3d-canvas {
   fill: rgba(0,0,0,0.5);
 }
 
+// ── Push-active pulse ──────────────────────────────────────────────────────
+// Drawn behind the node body when its config push is in flight. CSS
+// keyframes — no per-frame Angular work. Picks up the warning/orange
+// hue so it visually contrasts with the selected (purple/cyan) state.
+.node-push-pulse {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 2;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: node-push-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes node-push-pulse {
+  0%   { stroke-opacity: 0.85; transform: scale(1);   }
+  50%  { stroke-opacity: 0.35; transform: scale(1.06); }
+  100% { stroke-opacity: 0.85; transform: scale(1);   }
+}
+
 .node-body {
   stroke-width: 1.5;
   transition: filter 0.12s, stroke-width 0.12s;

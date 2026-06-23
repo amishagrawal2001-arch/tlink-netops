@@ -34,6 +34,7 @@ import { SchedulerService } from '../services/scheduler.service'
 import { ComplianceService } from '../services/compliance.service'
 import { WorkflowService } from '../services/workflow.service'
 import { PushHistoryService } from '../services/push-history.service'
+import { PushStatusService } from '../services/push-status.service'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -2101,10 +2102,22 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         private compSvc: ComplianceService,
         public workflowSvc: WorkflowService,
         private pushHistorySvc: PushHistoryService,
+        public pushStatus: PushStatusService,
     ) {
         // Lazy-load the push history once at canvas construction so the
         // Automation Dashboard sees previous-session entries on first open.
         this.pushHistorySvc.ensureLoaded()
+        // When any node's push stage changes, re-run change detection
+        // so the canvas pulse class flips on/off without a refresh.
+        this.pushStatus.statusByNode$.subscribe(() => this.cdr.markForCheck())
+    }
+
+    /** Used by the SVG template — true when this node has an in-flight
+     *  push (connecting / sending / committing). Drives the
+     *  .push-active class on the node group, which CSS animates as a
+     *  pulsing ring. */
+    isPushActive (nodeId: string): boolean {
+        return this.pushStatus.isActive(nodeId)
     }
 
     /** Live count of pending approvals — used for the menu badge. */

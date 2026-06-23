@@ -936,12 +936,20 @@
         ) Save as Snippet
 
     //- Push to Device / Container
+    //- pushTargetLabel returns the per-stage label ("\u27f3 Connecting to \u2026",
+    //- "\u27f3 Sending N cmds \u2192 \u2026", "\u27f3 Committing\u2026") while a push is active,
+    //- driven by PushStatusService. A small CSS spinner before the text
+    //- gives the same forward-motion feedback even when the stage label
+    //- doesn't change for several seconds.
     .config-push-section(*ngIf='canPushSsh || canPushContainer')
       button.btn-push(
         type='button',
         [disabled]='configPushing',
+        [class.is-pushing]='configPushing',
         (click)='confirmPushConfig()'
-      ) {{ configPushing ? 'Pushing\u2026' : pushTargetLabel }}
+      )
+        span.push-btn-spinner(*ngIf='configPushing')
+        | {{ pushTargetLabel }}
 
     .config-push-confirm(*ngIf='configPushConfirm')
       .config-push-msg

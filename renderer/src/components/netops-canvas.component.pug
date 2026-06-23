@@ -1261,11 +1261,21 @@
                 [class.link-mode-target]='linkModeActive',
                 [class.sim-failed]='isNodeSimFailed(node.id)',
                 [class.is-dragging]='_dragNode?.id === node.id',
+                [class.push-active]='isPushActive(node.id)',
                 (mousedown)='onNodeMouseDown($event, node)',
                 (mouseup)='onNodeMouseUp($event, node)',
                 (click)='onNodeClick($event, node)',
                 (contextmenu)='onNodeRightClick($event, node)'
               )
+                //- Pulsing ring drawn behind the node body when a push
+                //- is in flight. Driven by .push-active class + CSS
+                //- @keyframes, no per-frame angular work.
+                rect.node-push-pulse(
+                  *ngIf='isPushActive(node.id)',
+                  rx='14', ry='14', x='-6', y='-6',
+                  [attr.width]='nodeW(node) + 12',
+                  [attr.height]='nodeH(node) + 12'
+                )
                 rect.node-shadow(
                   rx='10', ry='10', x='4', y='4',
                   [attr.width]='nodeW(node)', [attr.height]='nodeH(node)'

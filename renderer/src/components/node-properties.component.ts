@@ -25,6 +25,7 @@ import { mergeStaging, renderStagingConfig, buildStagingPushCommands, isSupporte
 import { validateConfig, ValidationResult, smokeTestForVendor } from '../services/config-validator'
 import { loadDeviceInventory, resolveSshCredentials } from '../services/inventory-creds'
 import { deriveDeletesFromConfig, detectMgmtInterfaces } from '../services/delete-heuristic'
+import { PushStatusService } from '../services/push-status.service'
 
 type PanelTab = 'info' | 'ports' | 'vlans' | 'config' | 'staging' | 'notes' | 'links' | 'inv'
 type JuniperPortGroup = { count: number; suffix: 'ge' | 'xe' | 'et'; speeds: PortSpeed[] }
@@ -496,6 +497,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         private svc: TopologyService,
         public invSvc: InventoryService,
         private cdr: ChangeDetectorRef,
+        private pushStatus: PushStatusService,
     ) {}
 
     ngOnInit (): void {
@@ -506,6 +508,12 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             }),
             // Re-render when inventory store updates (e.g. sidecar loaded after topology)
             this.invSvc.store$.subscribe(() => {
+                this.cdr.markForCheck()
+            }),
+            // Re-render when this node's push stage advances so the
+            // button label and spinner update without waiting for
+            // another input change.
+            this.pushStatus.statusByNode$.subscribe(() => {
                 this.cdr.markForCheck()
             }),
         )
@@ -3933,8 +3941,18 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         return !!(ctn && ctn.state === 'running')
     }
 
-    /** Descriptive button text */
+    /** Descriptive button text. When the push is active, swap in the
+     *  per-stage label from PushStatusService so the operator sees
+     *  forward progress (Connecting → Sending → Committing). */
     get pushTargetLabel (): string {
+        if (this.nodeId) {
+            const status = this.pushStatus.snapshot(this.nodeId)
+            switch (status.stage) {
+                case 'connecting': return `⟳ Connecting${status.detail ? ` to ${status.detail}` : '…'}…`
+                case 'sending':    return `⟳ Sending${status.detail ? ` ${status.detail}` : '…'}…`
+                case 'committing': return `⟳ Committing${status.detail ? ` (${status.detail})` : '…'}…`
+            }
+        }
         const ctn = this._findContainerForNode()
         if (ctn && ctn.state === 'running') { return 'Push to Container' }
         if (this.canPushSsh) { return 'Push to Device (SSH)' }
@@ -3991,6 +4009,13 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             targetState.pushing = b
             this.cdr.markForCheck()
         }
+        // Stage publishing — both the side-panel button label AND the
+        // canvas pulsing ring read from PushStatusService. Setting a
+        // stage causes both surfaces to update simultaneously.
+        const setStage = (stage: 'connecting' | 'sending' | 'committing' | 'done' | 'failed',
+                          detail?: string) => {
+            this.pushStatus.setStage(targetNodeId, stage, detail)
+        }
 
         const config = (this.draft.startupConfig ?? '').trim()
         if (!config) { return }
@@ -4003,6 +4028,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
 
         writePushing(true)
         targetState.confirm = false
+        setStage('connecting', targetNode.label)
 
         const api = (window as any).netopsAPI
 
@@ -4011,6 +4037,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             if (ctn && ctn.state === 'running' && api?.clabPushConfig) {
                 // ── Container push via docker exec ──
                 const configLines = config.split('\n').map((l: string) => l.trimEnd()).filter((l: string) => l.length > 0)
+                setStage('sending', `${configLines.length} cmds → ${ctn.name}`)
                 const result = await api.clabPushConfig({
                     containerName: ctn.name,
                     kind: ctn.kind,
@@ -4019,14 +4046,17 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 writeOutput(result.ok
                     ? `✓ ${result.message}\n\n${result.output || ''}`
                     : `✗ ${result.message}\n\n${result.output || ''}`)
+                setStage(result.ok ? 'done' : 'failed')
             } else if (this.canPushSsh && api?.sshShellSession) {
                 // ── SSH push to physical device ──
                 const host = (targetNode.mgmtIp ?? '').split('/')[0].trim()
+                setStage('connecting', host)
                 // Resolve creds: node Info-tab fields → device inventory fallback.
                 await this._ensureInventoryLoaded()
                 const creds = this._resolveCreds()
                 if (creds.source === 'none') {
                     writeOutput('✗ No SSH credentials — set on Info tab or in Device Mapper inventory.')
+                    setStage('failed', 'no SSH credentials')
                     writePushing(false)
                     return
                 }
@@ -4060,6 +4090,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     : baseDeletes
 
                 const commands = [...preamble, ...deleteLines, ...configLines, ...postamble]
+                setStage('sending', `${commands.length} cmds → ${host}`)
                 const backend = this._getBackendSvc()
                 let result: any
                 if (backend?.isConnected) {
@@ -4078,14 +4109,20 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 writeOutput(result.ok
                     ? `✓ Config pushed via SSH to ${host}${credSourceNote}\n\n${result.output || ''}`
                     : `✗ SSH push failed: ${result.message || result.output || 'Unknown error'}${credSourceNote}`)
+                setStage(result.ok ? 'done' : 'failed')
             } else {
                 writeOutput('✗ Cannot push: no running container or SSH credentials available')
+                setStage('failed', 'no transport')
             }
         } catch (err) {
             writeOutput(`✗ Error: ${(err as Error).message}`)
+            setStage('failed', (err as Error).message?.slice(0, 80))
         }
 
         writePushing(false)
+        // Auto-clear the canvas indicator after ~3s so the pulse fades
+        // post-completion. The output panel keeps the final text.
+        setTimeout(() => this.pushStatus.clear(targetNodeId), 3000)
     }
 
     closePushOutput (): void {
