@@ -15351,7 +15351,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             inFlight.add(node.label)
             updateProgress()
             try {
-                const configLines = node.startupConfig!.split('\n').map(l => l.trimEnd()).filter(l => l.length > 0)
+                const configLines = node.startupConfig!.split('\n').map(l => l.trimEnd())
+                    .filter(l => l.length > 0)
+                    // Strip `#` and `!` comments — Junos / containerlab
+                    // exec paths reject them as `unknown command: #`.
+                    .filter(l => !/^\s*[#!]/.test(l))
                 // Auto-deletes (vendor-aware) prefix — same rule as SSH path.
                 const deleteLines = autoDeletes
                     ? this._deriveDeletesFromConfig(configLines.join('\n'), (node.vendor ?? '').trim(), node.id)
@@ -15405,6 +15409,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                     .filter(l => !/^Building configuration/i.test(l))
                     .filter(l => !/^Current configuration\s*:/i.test(l))
                     .filter(l => !/^Last configuration change/i.test(l))
+                    // Strip comments — Junos `load set terminal` rejects
+                    // `#` with `unknown command: #` and aborts the whole
+                    // body. Drop `!`-style comments too so the wire log
+                    // matches what the device actually sees.
+                    .filter(l => !/^\s*[#!]/.test(l))
 
                 // Defensive: strip trailing commit/exit/quit lines so they
                 // don't land inside `load set terminal` (Junos) or `configure

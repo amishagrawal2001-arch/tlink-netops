@@ -3906,6 +3906,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                     .filter((l: string) => !/^Building configuration/i.test(l))
                     .filter((l: string) => !/^Current configuration\s*:/i.test(l))
                     .filter((l: string) => !/^Last configuration change/i.test(l))
+                    // Strip `#` and `!` comments — Junos `load set terminal`
+                    // aborts on `#` with "unknown command: #" and chains
+                    // syntax errors after.
+                    .filter((l: string) => !/^\s*[#!]/.test(l))
 
                 // Replace mode: derive top-of-hierarchy deletes from the new
                 // set body and prepend them so each feature is wiped before

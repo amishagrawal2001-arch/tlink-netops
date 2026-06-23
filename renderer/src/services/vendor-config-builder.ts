@@ -2538,7 +2538,11 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         lines.push('')
         lines.push('# Uniform-propagation-mode domain-ids (D_PATH loop prevention)')
         for (const d of domainIds) {
-            lines.push(`set protocols evpn-vpn uniform-propagation-mode domain-id ${d}`)
+            // Junos hierarchy is `protocols evpn` — not `evpn-vpn`. The
+            // typo here used to land in the candidate config and Junos
+            // commit-check rejected the whole push with
+            // `syntax error: evpn-vpn`.
+            lines.push(`set protocols evpn uniform-propagation-mode domain-id ${d}`)
         }
     }
 

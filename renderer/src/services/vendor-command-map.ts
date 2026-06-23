@@ -89,7 +89,12 @@ export const VENDOR_COMMAND_MAP: Record<string, VendorCommands> = {
         // (e.g. "Connected to R3" gets returned as the neighbor port name).
         showLldpNeighbors: 'show lldp neighbors | display xml | no-more',
         showBgpSummary: 'show bgp summary',
-        loadConfigPreamble: ['configure', 'load set terminal'],
+        // `set cli screen-length 0` disables pagination for this SSH
+        // session — without it Junos paginates long load-set output
+        // (`---(more 92%)---`) and the push hangs / picks up spurious
+        // input. Run before entering config mode so it applies to the
+        // whole shell.
+        loadConfigPreamble: ['set cli screen-length 0', 'configure', 'load set terminal'],
         // After commit: `rollback 0` reconciles candidate to running. On a
         // SUCCESSFUL commit it's a no-op (candidate already equals running).
         // On a FAILED commit it discards pending changes so `exit` doesn't
@@ -113,7 +118,10 @@ export const VENDOR_COMMAND_MAP: Record<string, VendorCommands> = {
         // See note above: prefer XML so port-id is unambiguous.
         showLldpNeighbors: 'cli -c "show lldp neighbors | display xml | no-more"',
         showBgpSummary: 'cli -c "show bgp summary"',
-        loadConfigPreamble: ['cli', 'configure', 'load set terminal'],
+        // `set cli screen-length 0` after entering `cli` disables pager
+        // for this session — without it long load-set output paginates
+        // (`---(more)---`) and the push stalls.
+        loadConfigPreamble: ['cli', 'set cli screen-length 0', 'configure', 'load set terminal'],
         // `rollback 0` after commit reconciles candidate to running so
         // exit from [edit] doesn't prompt "Exit with uncommitted changes?"
         // when commit failed. Final two exits: out of configure, out of cli.

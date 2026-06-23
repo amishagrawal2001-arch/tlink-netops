@@ -605,6 +605,10 @@ export class InventoryService implements OnDestroy {
             .filter(l => !/^Building configuration/i.test(l))
             .filter(l => !/^Current configuration\s*:/i.test(l))
             .filter(l => !/^Last configuration change/i.test(l))
+            // Strip `#` and `!` comment lines — Junos `load set terminal`
+            // rejects `#` with `unknown command: #` and chains syntax
+            // errors after.
+            .filter(l => !/^\s*[#!]/.test(l))
 
         if (configLines.length === 0) {
             return { ok: false, output: 'No config lines to load (config is empty or all lines were filtered)' }
