@@ -2445,7 +2445,11 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         const lo1 = loopbackIpSecondary.split('/')[0] + '/' + (loopbackIpSecondary.split('/')[1] || '32')
         lines.push('')
         lines.push('# Secondary loopback for VRF / iRD source (lo0.1)')
-        lines.push(`set interfaces lo0 unit 1 family inet address ${lo1}`)
+        // `primary preferred` — same reasoning as lo0.0: pin this IP as
+        // the unit's source so a merge-push onto a device with an
+        // existing lo0.1 address doesn't leave the old one as primary
+        // and break the interconnect-VRF iRD / VTEP binding.
+        lines.push(`set interfaces lo0 unit 1 family inet address ${lo1} primary preferred`)
     }
 
     lines.push('')
@@ -2912,8 +2916,23 @@ export function buildVendorStartupConfig (
         if (mgmtHost) { lines.push(`# management-ip ${mgmtHost}`) }
         lines.push('set system services ssh')
         lines.push(`set system host-name ${host}`)
-        if (loopParsed) { lines.push(`set interfaces lo0 unit 0 family inet address ${loopParsed.ip}/${loopParsed.prefix}`) }
-        if (loopV6) { lines.push(`set interfaces lo0 unit 0 family inet6 address ${loopV6.ip}/${loopV6.prefix}`) }
+        if (loopParsed) {
+            // `primary preferred` pins this address as the lo0.0 source
+            // for outbound traffic and as the address Junos picks for
+            // router-id derivation. Without it, a merge-push onto a
+            // device that already has a different lo0.0 inet address
+            // leaves the old one "primary", and EVPN MAC-VRF rejects
+            // the candidate with:
+            //   Router id mismatch with source vtep: router-id:<new>
+            //   lo0.0:<old>
+            // (because vtep-source-interface lo0.0 resolves to the
+            // primary IP, which still pointed at the old address).
+            // `primary` alone fixes the source-IP side; `preferred`
+            // ensures the local route prefers this one if multiple lo0
+            // addresses share a longer match.
+            lines.push(`set interfaces lo0 unit 0 family inet address ${loopParsed.ip}/${loopParsed.prefix} primary preferred`)
+        }
+        if (loopV6) { lines.push(`set interfaces lo0 unit 0 family inet6 address ${loopV6.ip}/${loopV6.prefix} primary preferred`) }
 
         // VLAN declarations (skip for MAC-VRF leaves — VLANs declared inside MAC-VRF instances)
         if (!ctx.macVrfEnabled) {
