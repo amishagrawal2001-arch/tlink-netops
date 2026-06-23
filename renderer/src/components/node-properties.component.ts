@@ -3846,36 +3846,61 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
      *  prepends a single `delete interfaces` plus a mgmt-interface
      *  restore line so the commit doesn't drop the SSH session.
      *
-     *  Restored mgmt: uses the conventional name for the device family
-     *  (fxp0 for QFX/MX, em0 for EX, mgmt for generic) and the node's
-     *  current mgmtIp. Prefix length defaults to /24 if the operator
-     *  didn't include one. Operators on non-conventional mgmt setups
-     *  (e.g. ge-0/0/0 for mgmt) should NOT use Deep Wipe — flagged in
-     *  the toggle's tooltip.
+     *  Restored mgmt interface name picked in this order:
+     *    1. Scan the new config body for a `set interfaces <X> unit 0
+     *       family inet address <node.mgmtIp>` line — that's
+     *       authoritative.
+     *    2. Otherwise fall back to a chassis-family-aware guess —
+     *       EX → me0; MX / PTX (dual-RE) → re0:mgmt-0; everything
+     *       else → fxp0.
+     *
+     *  Operators on non-conventional mgmt setups (e.g. ge-0/0/0 for
+     *  mgmt) should NOT use Deep Wipe without console access — flagged
+     *  in the toggle's tooltip.
      *
      *  No-op for non-Junos vendors — Cisco / Arista / EOS already
      *  replace cleanly on `ip address` and don't need the workaround. */
     private _applyDeepWipe (baseDeletes: string[], vendorKey: string): string[] {
         if (!/^juniper/i.test(vendorKey)) { return baseDeletes }
         if (!this.node) { return baseDeletes }
-        // Strip every per-interface delete the heuristic emitted.
-        // `delete interfaces` (whole tree) replaces them all.
         const nonIfaceDeletes = baseDeletes.filter(d => !/^delete\s+interfaces\b/.test(d))
         const out: string[] = ['delete interfaces', ...nonIfaceDeletes]
-        // Restore mgmt so the commit doesn't strand the SSH session.
         const mgmtIp = (this.node.mgmtIp ?? '').trim()
         if (mgmtIp) {
             const [addr, prefixRaw] = mgmtIp.split('/')
             const prefix = prefixRaw && /^\d+$/.test(prefixRaw) ? prefixRaw : '24'
-            // Pick a conventional mgmt interface based on chassis family.
-            // QFX (and most modern Junos boxes) use fxp0; EX historically
-            // used me0; MX matches fxp0. SRX varies — fxp0 is the safest
-            // default for the common cases.
-            const fam = (this.node.switchFamily ?? '').toUpperCase()
-            const mgmtIface = fam === 'EX' ? 'me0' : 'fxp0'
+            const mgmtIface = this._pickMgmtInterface(addr)
             out.push(`set interfaces ${mgmtIface} unit 0 family inet address ${addr}/${prefix}`)
         }
         return out
+    }
+
+    /** Best-effort guess for the device's mgmt interface name. Returns
+     *  the interface that's bound to the node's mgmtIp in the current
+     *  config body when detectable; otherwise picks a chassis-family
+     *  default. */
+    private _pickMgmtInterface (mgmtAddr: string): string {
+        const config = (this.draft.startupConfig ?? '')
+        // Match `set interfaces <name> unit <u> family inet address <ip>[/<prefix>]`
+        // where <ip> matches the supplied mgmt address. Returns the
+        // interface name verbatim — preserves Junos forms like
+        // `re0:mgmt-0` that include `:` in the name.
+        const re = /^set\s+interfaces\s+(\S+)\s+unit\s+\S+\s+family\s+inet\s+address\s+(\S+)/gim
+        for (const m of config.matchAll(re)) {
+            const iface = m[1]
+            const addr = m[2].split('/')[0]
+            if (addr === mgmtAddr) { return iface }
+        }
+        // Chassis-family default. fxp0 covers QFX / MX RE0 / SRX / most
+        // modern Junos; me0 is the EX legacy; re0:mgmt-0 is the
+        // dual-RE virtual-chassis form on some PTX / MX variants.
+        const fam = (this.node?.switchFamily ?? '').toUpperCase()
+        const model = (this.node?.model ?? '').toUpperCase()
+        if (fam === 'EX') { return 'me0' }
+        if (fam === 'PTX' || /PTX10001|PTX10003|PTX10008/.test(model)) {
+            return 're0:mgmt-0'
+        }
+        return 'fxp0'
     }
 
     /** Find the matching containerlab container for this node */

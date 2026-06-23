@@ -976,7 +976,7 @@
         span.config-push-replace-text
           | ⚠ Deep Wipe interfaces tree —
           span.config-push-replace-hint
-            |  prepend `delete interfaces` (whole tree) instead of per-port deletes. Clears stale bindings from prior pushes that the per-port heuristic can't reach (e.g. `et-0/0/17:0` left over with a conflicting IPv6). Mgmt is re-added from this node's Mgmt IP using fxp0 (or me0 on EX); for non-default mgmt interfaces, do NOT use Deep Wipe without console access.
+            |  prepend `delete interfaces` (whole tree) instead of per-port deletes. Clears stale bindings from prior pushes that the per-port heuristic can't reach (e.g. `et-0/0/17:0` left over with a conflicting IPv6). Mgmt restore line is picked from the config body if present (any name — fxp0/fxp1/em0/em1/me0/re0:mgmt-0/re1:mgmt-0), else falls back to fxp0 for QFX/MX, me0 for EX, re0:mgmt-0 for PTX. For non-conventional mgmt setups (e.g. ge-0/0/0), do NOT use Deep Wipe without console access.
 
       //- Preview of what Replace mode will prepend. Read-only; for
       //- per-line editing, right-click the node → Push Config opens a

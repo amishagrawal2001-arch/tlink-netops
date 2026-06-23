@@ -164,12 +164,20 @@ export function deriveDeletesFromConfig (
 export function detectMgmtInterfaces (config: string, mgmtIp?: string): Set<string> {
     const result = new Set<string>()
 
-    // Conservative defaults: protect these even if the config doesn't set an IP
-    // on them (they're the canonical Juniper mgmt / out-of-band ports).
-    result.add('em0')
-    result.add('em1')
-    result.add('fxp0')
-    result.add('mgmt')     // Nokia, generic
+    // Conservative defaults: protect these even if the config doesn't set an
+    // IP on them (they're the canonical mgmt / out-of-band ports on common
+    // Junos chassis + a few cross-vendor names).
+    result.add('em0')          // QFX / MX OOB on EX-series and some QFX
+    result.add('em1')          // secondary OOB
+    result.add('fxp0')         // QFX5xxx / MX RE0 OOB
+    result.add('fxp1')         // RE1 OOB on dual-RE chassis (MX480, PTX, etc.)
+    result.add('me0')          // EX-series legacy OOB
+    result.add('mgmt')         // Nokia SRL, generic
+    // Junos virtual-chassis / multi-RE namespace: re0:mgmt-0 = RE0 OOB,
+    // re1:mgmt-0 = RE1 OOB. The `:` in the interface name is part of
+    // Junos's RE-scoped naming.
+    result.add('re0:mgmt-0')
+    result.add('re1:mgmt-0')
 
     const normMgmt = (mgmtIp ?? '').split('/')[0].trim()
     if (!normMgmt) { return result }
