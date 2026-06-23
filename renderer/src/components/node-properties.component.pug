@@ -961,6 +961,23 @@
           span.config-push-replace-hint
             |  prepend `delete &lt;feature&gt;` (Junos) or `no &lt;feature&gt;` (IOS/EOS) for each top-level container in the config. Management interface excluded automatically.
 
+      //- Deep Wipe — only visible / meaningful when Replace mode is on.
+      //- Swaps per-port deletes for a whole-tree wipe so stale interface
+      //- bindings from prior pushes can't conflict with the new config.
+      //- Mgmt restore line is appended automatically.
+      label.config-push-deepwipe-toggle(
+        *ngIf='configPushReplace && canPushSsh && !canPushContainer'
+      )
+        input(
+          type='checkbox',
+          [(ngModel)]='configPushDeepWipe',
+          [ngModelOptions]='{ standalone: true }',
+        )
+        span.config-push-replace-text
+          | ⚠ Deep Wipe interfaces tree —
+          span.config-push-replace-hint
+            |  prepend `delete interfaces` (whole tree) instead of per-port deletes. Clears stale bindings from prior pushes that the per-port heuristic can't reach (e.g. `et-0/0/17:0` left over with a conflicting IPv6). Mgmt is re-added from this node's Mgmt IP using fxp0 (or me0 on EX); for non-default mgmt interfaces, do NOT use Deep Wipe without console access.
+
       //- Preview of what Replace mode will prepend. Read-only; for
       //- per-line editing, right-click the node → Push Config opens a
       //- 2-pane (Set + Delete) dialog with a Suggest Deletes button.

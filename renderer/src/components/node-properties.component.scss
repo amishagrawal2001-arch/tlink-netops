@@ -1158,6 +1158,25 @@ $radius:      6px;
 .config-push-replace-text { display: flex; flex-direction: column; gap: 2px; }
 .config-push-replace-hint { color: var(--text-2); font-size: 10.5px; }
 
+// Deep Wipe inherits the Replace toggle's layout but uses a danger tint
+// so the operator sees it's a more aggressive action.
+.config-push-deepwipe-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: -4px 0 8px 0;
+    padding: 6px 8px;
+    background: var(--danger-8);
+    border: 1px solid var(--danger-40);
+    border-radius: $radius;
+    font-size: 11px;
+    color: var(--text);
+    cursor: pointer;
+    line-height: 1.4;
+
+    input[type='checkbox'] { margin-top: 2px; flex-shrink: 0; }
+}
+
 .config-push-replace-preview {
     margin: -4px 0 8px 0;
     padding: 6px 8px;

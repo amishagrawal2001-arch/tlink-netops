@@ -3764,6 +3764,14 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
      *  Configs". Default off so the side-panel button stays a pure merge
      *  unless the user opts in. */
     configPushReplace = false
+    /** Deep Wipe — when true (only meaningful with Replace mode on),
+     *  the push prepends `delete interfaces` (whole tree) instead of
+     *  per-port deletes, so stale bindings from prior pushes (e.g.
+     *  `et-0/0/17:0 = 2001:db8::d/127` from an earlier topology) can't
+     *  conflict with the new config's IP assignments. A mgmt-interface
+     *  restore line is appended after the wipe so the commit doesn't
+     *  drop the SSH session. */
+    configPushDeepWipe = false
     /** Toggles the read-only preview of derived delete lines under the
      *  Replace checkbox. Read-only here by design — the right-click
      *  Push Config dialog is the surface for editing them. */
@@ -3780,7 +3788,47 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         const vendorKey = (this.node.vendor ?? '').trim().toLowerCase()
         if (!config || !vendorKey) { return [] }
         const preserveInterfaces = detectMgmtInterfaces(config, this.node.mgmtIp)
-        return deriveDeletesFromConfig(config, vendorKey, { preserveInterfaces })
+        const baseDeletes = deriveDeletesFromConfig(config, vendorKey, { preserveInterfaces })
+        return this.configPushDeepWipe
+            ? this._applyDeepWipe(baseDeletes, vendorKey)
+            : baseDeletes
+    }
+
+    /** Transform the per-port-deletes preamble into a whole-tree wipe.
+     *  Strips every per-interface delete from the heuristic's output and
+     *  prepends a single `delete interfaces` plus a mgmt-interface
+     *  restore line so the commit doesn't drop the SSH session.
+     *
+     *  Restored mgmt: uses the conventional name for the device family
+     *  (fxp0 for QFX/MX, em0 for EX, mgmt for generic) and the node's
+     *  current mgmtIp. Prefix length defaults to /24 if the operator
+     *  didn't include one. Operators on non-conventional mgmt setups
+     *  (e.g. ge-0/0/0 for mgmt) should NOT use Deep Wipe — flagged in
+     *  the toggle's tooltip.
+     *
+     *  No-op for non-Junos vendors — Cisco / Arista / EOS already
+     *  replace cleanly on `ip address` and don't need the workaround. */
+    private _applyDeepWipe (baseDeletes: string[], vendorKey: string): string[] {
+        if (!/^juniper/i.test(vendorKey)) { return baseDeletes }
+        if (!this.node) { return baseDeletes }
+        // Strip every per-interface delete the heuristic emitted.
+        // `delete interfaces` (whole tree) replaces them all.
+        const nonIfaceDeletes = baseDeletes.filter(d => !/^delete\s+interfaces\b/.test(d))
+        const out: string[] = ['delete interfaces', ...nonIfaceDeletes]
+        // Restore mgmt so the commit doesn't strand the SSH session.
+        const mgmtIp = (this.node.mgmtIp ?? '').trim()
+        if (mgmtIp) {
+            const [addr, prefixRaw] = mgmtIp.split('/')
+            const prefix = prefixRaw && /^\d+$/.test(prefixRaw) ? prefixRaw : '24'
+            // Pick a conventional mgmt interface based on chassis family.
+            // QFX (and most modern Junos boxes) use fxp0; EX historically
+            // used me0; MX matches fxp0. SRX varies — fxp0 is the safest
+            // default for the common cases.
+            const fam = (this.node.switchFamily ?? '').toUpperCase()
+            const mgmtIface = fam === 'EX' ? 'me0' : 'fxp0'
+            out.push(`set interfaces ${mgmtIface} unit 0 family inet address ${addr}/${prefix}`)
+        }
+        return out
     }
 
     /** Find the matching containerlab container for this node */
@@ -3916,13 +3964,22 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
                 // being re-built. detectMgmtInterfaces excludes whatever
                 // interface holds node.mgmtIp from the interface-wipe so the
                 // push doesn't drop the SSH session it's running over.
-                const deleteLines = this.configPushReplace
+                const baseDeletes = this.configPushReplace
                     ? deriveDeletesFromConfig(
                         configLines.join('\n'),
                         vendorKey,
                         { preserveInterfaces: detectMgmtInterfaces(configLines.join('\n'), this.node.mgmtIp) },
                     )
                     : []
+                // Deep Wipe — only meaningful with Replace mode on. Swap
+                // per-port `delete interfaces <name>` lines for a single
+                // `delete interfaces` (whole tree) so stale interface
+                // bindings from prior pushes can't conflict with the new
+                // IP assignments. _applyDeepWipe also appends a mgmt
+                // restore line so the commit doesn't drop SSH.
+                const deleteLines = this.configPushReplace && this.configPushDeepWipe
+                    ? this._applyDeepWipe(baseDeletes, vendorKey)
+                    : baseDeletes
 
                 const commands = [...preamble, ...deleteLines, ...configLines, ...postamble]
                 const backend = this._getBackendSvc()
