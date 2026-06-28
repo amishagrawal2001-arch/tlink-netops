@@ -6056,6 +6056,28 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     t5TenantVni: number | null = null
     t5TenantError = ''
 
+    /** Live preview of the auto-derived values that will be written
+     *  into the new VRF, based on the dialog's current inputs. Updates
+     *  on every keystroke so the operator can verify what's about to
+     *  be provisioned before clicking Add Tenant.
+     *
+     *  Derivations match svc.addT5Tenant():
+     *    interconnect VNI = L3 VNI + 10000
+     *    DC-side RT       = target:65101:<200000 + vlanId>
+     *    interconnect RT  = target:<vlanId × 111>:<vlanId × 111>
+     */
+    get t5TenantPreview (): { intercoVni: string; dcRt: string; intercoRt: string } {
+        const vlan = Number(this.t5TenantVlanId)
+        const vni = Number(this.t5TenantVni)
+        const vlanOk = Number.isFinite(vlan) && vlan >= 1 && vlan <= 4094
+        const vniOk  = Number.isFinite(vni)  && vni  >= 1 && vni  <= 16777215
+        return {
+            intercoVni: vniOk  ? String(vni + 10000)                            : '—',
+            dcRt:       vlanOk ? `target:65101:${200000 + vlan}`                : '—',
+            intercoRt:  vlanOk ? `target:${vlan * 111}:${vlan * 111}`           : '—',
+        }
+    }
+
     /** Opens the Add T5 Tenant dialog with sensible defaults for next-free
      *  tenant name / VLAN / VNI. Electron blocks window.prompt(), so this
      *  uses an in-page dialog with ngModel-bound inputs instead. */

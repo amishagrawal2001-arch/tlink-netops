@@ -3138,6 +3138,63 @@ netops-3d-canvas {
   font-size: 12px;
 }
 
+// ── Add T5 Tenant dialog ────────────────────────────────────────────────
+.t5-tenant-dialog {
+  // Slightly wider than the default 460 — the preview's RT strings are
+  // long ("target:11655:11655") and we want them on one line.
+  width: min(520px, calc(100vw - 40px));
+}
+
+.t5-tenant-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.t5-tenant-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.t5-tenant-preview {
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-panel);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.t5-tenant-preview-header {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.t5-tenant-preview-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.t5-tenant-preview-key {
+  color: var(--text-secondary);
+}
+
+.t5-tenant-preview-val {
+  font-family: 'Courier New', monospace;
+  color: var(--accent-light, var(--accent));
+  font-weight: 600;
+}
+
 .clab-multi-server-info {
   display: flex;
   align-items: flex-start;

@@ -3046,20 +3046,53 @@
 
   //- ── Add T5 Tenant dialog ────────────────────────────────────────────
   .auto-ip-overlay(*ngIf='showT5TenantDialog', (click)='cancelT5Tenant()')
-    .auto-ip-dialog((click)='$event.stopPropagation()')
+    .auto-ip-dialog.t5-tenant-dialog((click)='$event.stopPropagation()')
       .auto-ip-title 🧶 Add T5 Tenant
-      .auto-ip-subtitle Creates a new Pure-T5 VRF by cloning the first existing VRF's iGW / interconnect / domain conventions. Adds the tenant VLAN to every leaf.
-      .form-row
-        label.form-label Tenant Name
-        input.form-input(type='text', [(ngModel)]='t5TenantName', placeholder='e.g. Tenant-E')
-      .form-row
-        label.form-label VLAN ID (1–4094)
-        input.form-input(type='number', min='1', max='4094', step='1', [(ngModel)]='t5TenantVlanId')
-      .form-row
-        label.form-label L3 VNI (1–16777215)
-        input.form-input(type='number', min='1', max='16777215', step='1', [(ngModel)]='t5TenantVni')
-        .form-hint Interconnect VNI auto-derives as L3 VNI + 10000. DC-side RT auto-derives as target:65101:&lt;200000 + vlanId&gt;. Interco RT auto-derives as target:&lt;vlanId×111&gt;:&lt;vlanId×111&gt;.
-      .builder-error(*ngIf='t5TenantError') {{ t5TenantError }}
+      .auto-ip-subtitle
+        | Clones the first existing VRF's iGW / interconnect / domain conventions and adds the new tenant VLAN to every leaf.
+
+      label.auto-ip-label(for='t5-tenant-name') Tenant name
+      input#t5-tenant-name.auto-ip-input(
+        type='text',
+        [(ngModel)]='t5TenantName',
+        placeholder='Tenant-E',
+        (keydown.enter)='confirmT5Tenant()'
+      )
+
+      .t5-tenant-row
+        .t5-tenant-col
+          label.auto-ip-label(for='t5-tenant-vlan') VLAN ID
+          input#t5-tenant-vlan.auto-ip-input(
+            type='number', min='1', max='4094', step='1',
+            [(ngModel)]='t5TenantVlanId',
+            (keydown.enter)='confirmT5Tenant()'
+          )
+          .auto-ip-hint 1–4094
+        .t5-tenant-col
+          label.auto-ip-label(for='t5-tenant-vni') L3 VNI
+          input#t5-tenant-vni.auto-ip-input(
+            type='number', min='1', max='16777215', step='1',
+            [(ngModel)]='t5TenantVni',
+            (keydown.enter)='confirmT5Tenant()'
+          )
+          .auto-ip-hint 1–16777215
+
+      //- Live preview — derives from current input values so the user
+      //- can see what's about to be provisioned before clicking Add.
+      //- Updates on every keystroke (OnPush re-runs the getters).
+      .t5-tenant-preview
+        .t5-tenant-preview-header Will provision
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key Interconnect VNI
+          span.t5-tenant-preview-val {{ t5TenantPreview.intercoVni }}
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key DC-side RT
+          span.t5-tenant-preview-val {{ t5TenantPreview.dcRt }}
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key Interconnect RT
+          span.t5-tenant-preview-val {{ t5TenantPreview.intercoRt }}
+
+      .auto-ip-error(*ngIf='t5TenantError') ⚠ {{ t5TenantError }}
       .auto-ip-actions
         button.btn-tool(type='button', (click)='cancelT5Tenant()') Cancel
         button.btn-tool.btn-primary(type='button', (click)='confirmT5Tenant()') Add Tenant
