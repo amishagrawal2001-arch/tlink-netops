@@ -1177,15 +1177,15 @@
                 text.link-ip-label(
                   *ngIf='showIpLabels && (portIp(link.sourceNodeId, link.sourcePortId) || portIp(link.targetNodeId, link.targetPortId))',
                   text-anchor='middle',
-                  [attr.x]='linkMidpoint(link).x',
-                  [attr.y]='linkMidpoint(link).y + 10'
+                  [attr.x]='linkLabelPos(link).x',
+                  [attr.y]='linkLabelPos(link).y + 10'
                 ) {{ linkIpLabel(link) }}
                 //- IPv6 address label on link
                 text.link-ipv6-label(
                   *ngIf='showIpv6Labels && (portIpv6(link.sourceNodeId, link.sourcePortId) || portIpv6(link.targetNodeId, link.targetPortId))',
                   text-anchor='middle',
-                  [attr.x]='linkMidpoint(link).x',
-                  [attr.y]='linkMidpoint(link).y + (showIpLabels ? 22 : 10)'
+                  [attr.x]='linkLabelPos(link).x',
+                  [attr.y]='linkLabelPos(link).y + (showIpLabels ? 22 : 10)'
                 ) {{ linkIpv6Label(link) }}
                 //- VLAN overlay label on link
                 text.link-vlan-label(
