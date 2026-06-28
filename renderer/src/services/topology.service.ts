@@ -2459,6 +2459,47 @@ export class TopologyService {
             }
         }
 
+        // ── iBGP-RR auto-promote RR when no spine is inferred ───────────
+        // \`isRouteReflector\` on the per-node ctx below is gated on
+        // \`isSpineRole\` — i.e. the operator must label one of the nodes
+        // as a spine for it to actually reflect. In proper spine-leaf
+        // topologies that lands correctly, but for generic-labeled
+        // topologies (e.g. "Switch-1/-2/-3") nothing is inferred as a
+        // spine and isRouteReflector ends up false EVERYWHERE — leaving
+        // a silently-non-functioning iBGP-RR fabric where Switch-1 has
+        // iBGP peers but doesn't reflect routes between Switch-2 and
+        // Switch-3.
+        //
+        // Auto-promote the highest-degree routing node (most direct
+        // links — the natural hub) as the RR when no inferred spine
+        // exists, so the operator's "Set Protocol → iBGP-RR" choice
+        // produces a working config without forcing them to rename
+        // nodes or hand-set node.role.
+        const promotedRrIds = new Set<string>()
+        if (isIbgpRr) {
+            const hasInferredSpine = topo.nodes.some(n => {
+                const r = inferRole(n)
+                return r === 'spine' || r === 'super-spine'
+            })
+            if (!hasInferredSpine) {
+                const linkDegree = new Map<string, number>()
+                for (const link of topo.links) {
+                    linkDegree.set(link.sourceNodeId, (linkDegree.get(link.sourceNodeId) ?? 0) + 1)
+                    linkDegree.set(link.targetNodeId, (linkDegree.get(link.targetNodeId) ?? 0) + 1)
+                }
+                const nonRouting = new Set(['server', 'pc', 'host'])
+                let maxDeg = -1
+                let rrId: string | undefined
+                for (const n of topo.nodes) {
+                    if (n.asn == null || !n.loopbackIp) { continue }
+                    if (nonRouting.has(n.type)) { continue }
+                    const d = linkDegree.get(n.id) ?? 0
+                    if (d > maxDeg) { maxDeg = d; rrId = n.id }
+                }
+                if (rrId) { promotedRrIds.add(rrId) }
+            }
+        }
+
         // ── Pre-compute overlay neighbor lists (loopback IPs by role) ──
         // Each loopback is paired with its effective overlay AS so we can
         // filter cross-AS neighbors at emit time. Without this filter,
@@ -2632,7 +2673,10 @@ export class TopologyService {
                 routerId: loopIp || undefined,
                 bgpNeighbors: bgpNeighborMap.get(n.id) ?? [],
                 underlayProtocol: underlay,
-                isRouteReflector: isIbgpRr && isSpineRole,
+                // Role-based for proper spine-leaf topologies; falls back to
+                // the auto-promoted hub node for generic-labeled topologies
+                // (see promotedRrIds derivation above).
+                isRouteReflector: isIbgpRr && (isSpineRole || promotedRrIds.has(n.id)),
 
                 // EVPN-VXLAN overlay context
                 overlayEnabled: overlay,
