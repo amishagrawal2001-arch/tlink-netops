@@ -130,9 +130,6 @@
         button.menu-item(type='button', (click)='openBuilder(); closeMenus()')
           span.mi-icon ⬡
           span.mi-label Build Custom…
-        button.menu-item(type='button', *ngIf='hasT5Vrfs', (click)='addT5Tenant(); closeMenus()')
-          span.mi-icon 🧶
-          span.mi-label Add T5 Tenant…
         .menu-sep
         button.menu-item(type='button', (click)='saveTopology(); closeMenus()')
           span.mi-icon ↓
@@ -623,6 +620,14 @@
           (click)='openDryRun([]); closeMenus()')
           span.mi-icon 👁
           span.mi-label Dry Run Push…
+        button.menu-item(
+          type='button',
+          *ngIf='hasT5Vrfs',
+          title='Add an EVPN Type-5 tenant — auto-extends the topology\'s vrfs[] with per-DC route-targets, an interconnect RT, and (per-leaf) IRBs for the tenant VLAN.',
+          (click)='addT5Tenant(); closeMenus()'
+        )
+          span.mi-icon 🧶
+          span.mi-label Add T5 Tenant…
         .menu-sep
         button.menu-item(type='button', (click)='openEventRulesDialog(); closeMenus()')
           span.mi-icon ⚡
