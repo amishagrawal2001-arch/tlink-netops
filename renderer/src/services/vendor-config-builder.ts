@@ -2563,6 +2563,14 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
             if (ic.vrfTarget) {
                 lines.push(`set routing-instances ${safeName} protocols evpn interconnect vrf-target ${ic.vrfTarget}`)
             }
+            // Per-VRF interconnect D-PATH. Sample doc places this
+            // INSIDE the interconnect{} stanza so the iGW tags routes
+            // re-originated onto the DCI with the interco domain id —
+            // letting the remote iGW spot the loop on its own
+            // domain-path-id receive on the dci-overlay group.
+            if (ic.domainId) {
+                lines.push(`set routing-instances ${safeName} protocols evpn interconnect domain-path-id ${ic.domainId}`)
+            }
             if (ic.routingVni !== undefined) {
                 lines.push(`# interconnect-side routing VNI: ${ic.routingVni}`)
             }
@@ -2575,34 +2583,25 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         }
     }
 
-    // Aggregate domain-ids across all VRFs on this node + their interconnect
-    // blocks, and emit them once at the protocols level — that's the correct
-    // Junos placement for `uniform-propagation-mode`. Set dedup also handles
-    // the common case where DC + DCI domain ids repeat across multiple VRFs.
-    const domainIds = new Set<string>()
-    for (const v of myVrfs) {
-        if (v.domainId) { domainIds.add(v.domainId) }
-        // Include the interconnect-side domain-id when this node is an iGW.
-        const isInterco = v.interconnect && (
-            v.interconnectNodes
-                ? v.interconnectNodes.includes(myIndex)
-                : true
-        )
-        if (isInterco && v.interconnect?.domainId) {
-            domainIds.add(v.interconnect.domainId)
-        }
-    }
-    if (domainIds.size > 0) {
-        lines.push('')
-        lines.push('# Uniform-propagation-mode domain-ids (D_PATH loop prevention)')
-        for (const d of domainIds) {
-            // Junos hierarchy is `protocols evpn` — not `evpn-vpn`. The
-            // typo here used to land in the candidate config and Junos
-            // commit-check rejected the whole push with
-            // `syntax error: evpn-vpn`.
-            lines.push(`set protocols evpn uniform-propagation-mode domain-id ${d}`)
-        }
-    }
+    // Legacy `set protocols evpn uniform-propagation-mode domain-id <X>`
+    // emit was here. Removed — D-PATH is now applied via the modern,
+    // more granular form that the customer sample doc uses:
+    //
+    //   • `set routing-options domain-path-id <X>` — tags this node's
+    //     originated routes (emitted by emitBgpUnderlay)
+    //   • `set protocols bgp group OVERLAY domain-path-id send/receive`
+    //     — propagates D-PATH on the DC-internal iBGP (emitted by
+    //     emitEvpnOverlay)
+    //   • `set protocols bgp group dci-overlay domain-path-id send/
+    //     receive` — propagates across the DCI (emitted by
+    //     emitJunosDciOverlay)
+    //   • Per-VRF `interconnect { domain-path-id { <X> } }` — applied
+    //     to re-originated routes on iGW spines (emitted by the
+    //     interconnect block above)
+    //
+    // Together these provide complete loop prevention without the
+    // global uniform-propagation-mode override, which was confusing to
+    // operators (two duplicate stanzas with the same domain-id).
 
     return lines
 }
