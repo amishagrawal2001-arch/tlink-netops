@@ -355,6 +355,35 @@ export function asnToAsdot (asn: number): string {
 }
 
 /** True if the ASN is a 4-byte ASN (> 65535) */
+/** Find this node's domain-path identifier from the topology's VRF
+ *  definitions. Returns the first `domainId` of any VRF whose
+ *  `memberNodes` includes the current node — that's the DC / domain
+ *  this node belongs to in a multi-domain T5-stitching deployment.
+ *
+ *  Returns undefined when there are no VRFs, no domainId set, or this
+ *  node isn't a member of any T5 VRF (in which case D-PATH attributes
+ *  don't apply to this node and the routing-options + OVERLAY emits
+ *  skip the domain-path-id stanzas).
+ *
+ *  Used by:
+ *    • `set routing-options domain-path-id <X>` — tags every route
+ *      THIS node originates with its DC's domain identifier.
+ *    • `set protocols bgp group OVERLAY domain-path-id send/receive`
+ *      — carries D-PATH on the DC-internal iBGP overlay so the
+ *      attribute survives the leaf → iGW hop and reaches the
+ *      dci-overlay re-origination point intact.
+ */
+function getNodeDomainId (ctx: VendorConfigContext): string | undefined {
+    const vrfs = ctx.vrfs
+    const idx = ctx.nodeIndex
+    if (!vrfs?.length || idx == null) { return undefined }
+    for (const v of vrfs) {
+        if (!v.memberNodes?.includes(idx)) { continue }
+        if (v.domainId) { return v.domainId }
+    }
+    return undefined
+}
+
 export function is4ByteAsn (asn: number): boolean {
     return asn > 65535
 }
@@ -385,6 +414,14 @@ function emitBgpUnderlay (vendorKey: string, ctx: VendorConfigContext): string[]
             if (is4B) { lines.push(`# 4-byte ASN ${asn} (asdot: ${asnToAsdot(asn)})`) }
             if (rid) { lines.push(`set routing-options router-id ${rid}`) }
             lines.push(`set routing-options autonomous-system ${asn}`)
+            // T5-stitching D-PATH: tag every route this node originates
+            // with its DC's domain identifier so the dci-overlay's
+            // domain-path-id { send } has something to propagate.
+            // Without this, D-PATH loop prevention is silently disabled.
+            {
+                const dpid = getNodeDomainId(ctx)
+                if (dpid) { lines.push(`set routing-options domain-path-id ${dpid}`) }
+            }
             // iBGP group (route reflector / client)
             if (hasIbgp) {
                 lines.push('set protocols bgp group IBGP type internal')
@@ -651,6 +688,15 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                 lines.push('set protocols bgp group OVERLAY multipath')
                 lines.push('set protocols bgp group OVERLAY bfd-liveness-detection minimum-interval 350')
                 lines.push('set protocols bgp group OVERLAY bfd-liveness-detection multiplier 3')
+                // T5-stitching D-PATH propagation on the DC-internal iBGP
+                // overlay. Without this, D-PATH attributes from leaf-
+                // originated routes don't reach the iGW where dci-overlay
+                // re-originates them across the DCI, breaking end-to-end
+                // loop prevention.
+                if (getNodeDomainId(ctx)) {
+                    lines.push('set protocols bgp group OVERLAY domain-path-id send')
+                    lines.push('set protocols bgp group OVERLAY domain-path-id receive')
+                }
                 for (const peer of overlayPeers) {
                     lines.push(`set protocols bgp group OVERLAY neighbor ${peer}`)
                 }
@@ -848,6 +894,14 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                 lines.push(`set protocols bgp group OVERLAY cluster ${rid}`)
                 lines.push('set protocols bgp group OVERLAY multipath')
                 lines.push('set protocols bgp group OVERLAY vpn-apply-export')
+                // T5-stitching D-PATH propagation on the RR side too —
+                // routes reflected to remote leaves must carry the
+                // attribute or the loop check on the far end has nothing
+                // to compare against.
+                if (getNodeDomainId(ctx)) {
+                    lines.push('set protocols bgp group OVERLAY domain-path-id send')
+                    lines.push('set protocols bgp group OVERLAY domain-path-id receive')
+                }
                 for (const peer of overlayPeers) {
                     lines.push(`set protocols bgp group OVERLAY neighbor ${peer}`)
                 }
@@ -863,6 +917,10 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                 lines.push('set protocols bgp group OVERLAY family evpn signaling')
                 if (ctx.overlayAsn && ctx.overlayAsn !== ctx.asn) {
                     lines.push(`set protocols bgp group OVERLAY local-as ${ctx.overlayAsn}`)
+                }
+                if (getNodeDomainId(ctx)) {
+                    lines.push('set protocols bgp group OVERLAY domain-path-id send')
+                    lines.push('set protocols bgp group OVERLAY domain-path-id receive')
                 }
                 for (const peer of overlayPeers) {
                     lines.push(`set protocols bgp group OVERLAY neighbor ${peer}`)
