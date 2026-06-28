@@ -5737,23 +5737,32 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     /** Label position for a link — same as linkMidpoint plus an along-
      *  the-link tangent stagger when this link is part of a parallel
-     *  bundle. Without the tangent stagger, 4 parallel labels with the
-     *  same X all sit at the midpoint and the only separation is the
-     *  perpendicular shift — tight even at PARALLEL_GAP=24. With the
-     *  stagger, the 4 labels also drift along the link direction so
-     *  they form a diagonal cascade instead of a vertical column. */
+     *  bundle. Without the tangent stagger, 4 parallel labels share the
+     *  midpoint and only the perpendicular shift separates them — tight
+     *  even at PARALLEL_GAP=24. With the stagger they cascade
+     *  diagonally instead of stacking in a vertical column.
+     *
+     *  Direction sign flip: the perpendicular shift's Y component is
+     *  `tx * step` (because perp = (-ty, tx)) and the tangent shift's Y
+     *  component is `ty * step`. If `tx` and `ty` have opposite signs
+     *  (link goes down-left or up-right), a naive same-sign tangent
+     *  stagger CANCELS the perpendicular Y spread — labels collapse
+     *  onto a tight horizontal band (which was the left-side hairball
+     *  in the prior pass). Flipping by sign(tx*ty) makes the stagger
+     *  always REINFORCE the perpendicular Y spread regardless of which
+     *  diagonal the link runs. Same-sign diagonals are unchanged. */
     linkLabelPos (link: TopologyLink): { x: number; y: number } {
         const mid = this.linkMidpoint(link)
         const { index, total } = this._parallelInfo(link)
         if (total <= 1) { return mid }
-        // Recompute the link's tangent (along-direction) unit vector.
         const sc = this._linkEndpoint(link.sourceNodeId, link.sourceAnnotationId, undefined, link.sourceAnchorX, link.sourceAnchorY)
         const tc = this._linkEndpoint(link.targetNodeId, link.targetAnnotationId, undefined, link.targetAnchorX, link.targetAnchorY)
         if (!sc || !tc) { return mid }
         const dx = tc.x - sc.x, dy = tc.y - sc.y
         const len = Math.sqrt(dx * dx + dy * dy) || 1
         const tx = dx / len, ty = dy / len
-        const tangentShift = (-((total - 1) / 2) + index) * this.PARALLEL_TANGENT_STAGGER
+        const dirSign = Math.sign(tx * ty) || 1
+        const tangentShift = (-((total - 1) / 2) + index) * this.PARALLEL_TANGENT_STAGGER * dirSign
         return { x: mid.x + tx * tangentShift, y: mid.y + ty * tangentShift }
     }
 
