@@ -2798,6 +2798,68 @@ export class TopologyService {
         return true
     }
 
+    /** Add a T2 (Type-2 MAC/IP) tenant — extends every leaf's `node.vlans`
+     *  with a new VLAN. The existing MAC-VRF emitter auto-picks it up:
+     *  the new VLAN gets `extended-vni-list <vniBase + vlanId>`, a
+     *  `vlans v<id>` entry in macvrf-shared-vlan-aware, and an anycast
+     *  IRB (`irb.<id>` with `<irbGatewayBase>.<id>.254/24`).
+     *
+     *  No new VrfDefinition needed — T2 routes flow over the existing
+     *  MAC-VRF instance (vlan-aware service-type groups all tenant
+     *  VLANs into one mac-vrf), and the per-VLAN L2 VNI distinguishes
+     *  them on the wire.
+     *
+     *  Leaf detection mirrors addT5Tenant: if the topology has T5 VRFs
+     *  defined, leaves = (memberNodes of any VRF) − (interconnectNodes).
+     *  Otherwise leaves = nodes whose inferred role is leaf/border-leaf/
+     *  tor — covers plain spine-leaf templates that don't use vrfs[]. */
+    addT2Tenant (params: {
+        tenantName: string
+        vlanId: number
+    }): boolean {
+        const topo = this.topology
+        if (!params.tenantName.trim()) { return false }
+        if (params.vlanId < 1 || params.vlanId > 4094) { return false }
+
+        // Reject if any node already has this VLAN id — idempotent / safe.
+        for (const n of topo.nodes) {
+            if ((n.vlans ?? []).some(v => v.id === params.vlanId)) { return false }
+        }
+
+        // Identify leaves. Prefer the explicit VRF model when available
+        // (matches T5 — the same set of "tenant-carrying" leaves).
+        const vrfs = (topo as any).vrfs as any[] | undefined
+        let leafIndices: number[]
+        if (vrfs?.length) {
+            const igwSet = new Set<number>()
+            const memberSet = new Set<number>()
+            for (const v of vrfs) {
+                for (const i of (v.interconnectNodes ?? [])) { igwSet.add(i) }
+                for (const i of (v.memberNodes ?? [])) { memberSet.add(i) }
+            }
+            leafIndices = topo.nodes
+                .map((_n, i) => i)
+                .filter(i => memberSet.has(i) && !igwSet.has(i))
+        } else {
+            const leafRoles = new Set(['leaf', 'border-leaf', 'tor'])
+            leafIndices = topo.nodes
+                .map((n, i) => leafRoles.has((n.role ?? '').toLowerCase()) ? i : -1)
+                .filter(i => i >= 0)
+        }
+
+        if (!leafIndices.length) { return false }
+
+        const updatedNodes = topo.nodes.map((n, idx) => {
+            if (!leafIndices.includes(idx)) { return n }
+            const existingVlans = n.vlans ?? []
+            return { ...n, vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }] }
+        })
+
+        this._patch({ nodes: updatedNodes })
+        this._regenerateConfigs(true)
+        return true
+    }
+
     /** Remove a T5 tenant — drops the VrfDefinition AND the tenant VLAN from
      *  the previously-affected nodes. */
     removeT5Tenant (tenantId: string): boolean {

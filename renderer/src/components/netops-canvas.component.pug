@@ -622,6 +622,14 @@
           span.mi-label Dry Run Push…
         button.menu-item(
           type='button',
+          *ngIf='hasMacVrfFabric',
+          title='Add an EVPN Type-2 (MAC/IP) tenant — extends every leaf\'s VLAN set with a new L2-stretched tenant VLAN. The MAC-VRF emitter auto-adds the VNI, vlan entry, and anycast IRB.',
+          (click)='addT2Tenant(); closeMenus()'
+        )
+          span.mi-icon 🪢
+          span.mi-label Add T2 Tenant…
+        button.menu-item(
+          type='button',
           *ngIf='hasT5Vrfs',
           title='Add an EVPN Type-5 tenant — auto-extends the topology\'s vrfs[] with per-DC route-targets, an interconnect RT, and (per-leaf) IRBs for the tenant VLAN.',
           (click)='addT5Tenant(); closeMenus()'
@@ -3096,6 +3104,47 @@
       .auto-ip-actions
         button.btn-tool(type='button', (click)='cancelT5Tenant()') Cancel
         button.btn-tool.btn-primary(type='button', (click)='confirmT5Tenant()') Add Tenant
+
+  //- ── Add T2 Tenant dialog ────────────────────────────────────────────
+  .auto-ip-overlay(*ngIf='showT2TenantDialog', (click)='cancelT2Tenant()')
+    .auto-ip-dialog.t5-tenant-dialog((click)='$event.stopPropagation()')
+      .auto-ip-title 🪢 Add T2 Tenant
+      .auto-ip-subtitle
+        | Adds a new L2-stretched tenant VLAN to every leaf. The MAC-VRF emitter auto-extends extended-vni-list, declares the VLAN, and creates the anycast IRB.
+
+      label.auto-ip-label(for='t2-tenant-name') Tenant name
+      input#t2-tenant-name.auto-ip-input(
+        type='text',
+        [(ngModel)]='t2TenantName',
+        placeholder='Tenant-L2-A',
+        (keydown.enter)='confirmT2Tenant()'
+      )
+
+      label.auto-ip-label(for='t2-tenant-vlan') VLAN ID
+      input#t2-tenant-vlan.auto-ip-input(
+        type='number', min='1', max='4094', step='1',
+        [(ngModel)]='t2TenantVlanId',
+        (keydown.enter)='confirmT2Tenant()'
+      )
+      .auto-ip-hint 1–4094 (must be unique across the topology)
+
+      //- Live preview — same auto-derived shape as T5, scaled to T2.
+      .t5-tenant-preview
+        .t5-tenant-preview-header Will provision
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key L2 VNI
+          span.t5-tenant-preview-val {{ t2TenantPreview.l2Vni }}
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key IRB anycast gateway
+          span.t5-tenant-preview-val {{ t2TenantPreview.irbGateway }}
+        .t5-tenant-preview-row
+          span.t5-tenant-preview-key Affected
+          span.t5-tenant-preview-val {{ t2TenantPreview.affectedLeaves }}
+
+      .auto-ip-error(*ngIf='t2TenantError') ⚠ {{ t2TenantError }}
+      .auto-ip-actions
+        button.btn-tool(type='button', (click)='cancelT2Tenant()') Cancel
+        button.btn-tool.btn-primary(type='button', (click)='confirmT2Tenant()') Add Tenant
 
   //- ── Auto IP overlay ────────────────────────────────────────────────────
   .auto-ip-overlay(*ngIf='showAutoIpDialog', (click)='cancelAutoIpDialog()')

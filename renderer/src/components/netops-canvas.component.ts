@@ -6134,6 +6134,99 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this.t5TenantError = ''
         this.cdr.markForCheck()
     }
+
+    // ── Add T2 Tenant dialog state ─────────────────────────────────────────
+    showT2TenantDialog = false
+    t2TenantName = ''
+    t2TenantVlanId: number | null = null
+    t2TenantError = ''
+
+    /** True for any EVPN-VXLAN fabric that has the MAC-VRF + IRB shape —
+     *  the only place an L2-stretch tenant makes sense to add quickly.
+     *  Drives visibility of the "Add T2 Tenant…" menu item. */
+    get hasMacVrfFabric (): boolean {
+        const t = this.svc.topology as any
+        return !!(t?.overlayEnabled && t?.macVrfEnabled !== false)
+    }
+
+    /** Live preview of the auto-derived L2 VNI + IRB gateway. Matches
+     *  the MAC-VRF emitter: vni = vniBase + vlanId, irb gateway =
+     *  <irbGatewayBase>.<vlanId>.254/24. */
+    get t2TenantPreview (): { l2Vni: string; irbGateway: string; affectedLeaves: string } {
+        const topo = this.svc.topology as any
+        const vlan = Number(this.t2TenantVlanId)
+        const vlanOk = Number.isFinite(vlan) && vlan >= 1 && vlan <= 4094
+        const vniBase = topo?.vniBase ?? 10000
+        const gwBase = topo?.irbGatewayBase ?? '192.168'
+        // Mirror addT2Tenant's leaf detection for the "affected" preview.
+        const vrfs = topo?.vrfs as any[] | undefined
+        let n = 0
+        if (vrfs?.length) {
+            const igw = new Set<number>()
+            const mem = new Set<number>()
+            for (const v of vrfs) {
+                for (const i of (v.interconnectNodes ?? [])) { igw.add(i) }
+                for (const i of (v.memberNodes ?? [])) { mem.add(i) }
+            }
+            for (const i of mem) { if (!igw.has(i)) { n++ } }
+        } else {
+            const leafRoles = new Set(['leaf', 'border-leaf', 'tor'])
+            for (const node of topo.nodes ?? []) {
+                if (leafRoles.has((node.role ?? '').toLowerCase())) { n++ }
+            }
+        }
+        return {
+            l2Vni:        vlanOk ? String(vniBase + vlan)                 : '—',
+            irbGateway:   vlanOk ? `${gwBase}.${vlan}.254/24`             : '—',
+            affectedLeaves: n > 0 ? `${n} leaf${n === 1 ? '' : 'es'}`     : '—',
+        }
+    }
+
+    /** Opens the Add T2 Tenant dialog with sensible defaults — next-free
+     *  tenant name and VLAN ID. */
+    addT2Tenant (): void {
+        const topo = this.svc.topology
+        const usedVlans = new Set<number>()
+        for (const n of topo.nodes) {
+            for (const v of (n.vlans ?? [])) { usedVlans.add(v.id) }
+        }
+        let nextVlan = 110
+        while (usedVlans.has(nextVlan) && nextVlan < 4095) { nextVlan += 1 }
+        // Tenant letter walks past existing T5 tenants too so they don't
+        // collide in the UI.
+        const vrfs = (topo as any).vrfs as any[] | undefined
+        const tenantCount = vrfs?.length ?? 0
+        this.t2TenantName = `Tenant-L2-${String.fromCharCode(65 + tenantCount)}`
+        this.t2TenantVlanId = nextVlan
+        this.t2TenantError = ''
+        this.showT2TenantDialog = true
+        this.cdr.markForCheck()
+    }
+
+    confirmT2Tenant (): void {
+        const name = (this.t2TenantName ?? '').trim()
+        const vlanId = Number(this.t2TenantVlanId)
+        if (!name) { this.t2TenantError = 'Tenant name is required'; this.cdr.markForCheck(); return }
+        if (!Number.isFinite(vlanId) || vlanId < 1 || vlanId > 4094) {
+            this.t2TenantError = 'VLAN ID must be 1–4094'; this.cdr.markForCheck(); return
+        }
+        const ok = this.svc.addT2Tenant({ tenantName: name, vlanId })
+        if (!ok) {
+            this.t2TenantError = `VLAN ${vlanId} already exists OR no leaves found in topology`
+            this.cdr.markForCheck()
+            return
+        }
+        const vniBase = (this.svc.topology as any)?.vniBase ?? 10000
+        this.statusMsg = `Added T2 tenant "${name}" — VLAN ${vlanId}, L2 VNI ${vniBase + vlanId}`
+        this.showT2TenantDialog = false
+        this.cdr.markForCheck()
+    }
+
+    cancelT2Tenant (): void {
+        this.showT2TenantDialog = false
+        this.t2TenantError = ''
+        this.cdr.markForCheck()
+    }
     toggleIpVisibility (): void { this.showIpLabels = !this.showIpLabels; this.cdr.markForCheck() }
     toggleVlanView (): void {
         this.showVlanView = !this.showVlanView
