@@ -5691,17 +5691,26 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const px = -dy / len, py = dx / len
 
         if (this.linkStyleCurved) {
-            // Spread endpoints perpendicular for parallel bundles so each
-            // link enters its own anchor on the node edge instead of all
-            // converging at the center. Result reads like a real cable
-            // bundle — 4 distinct cables, not a 4-line spider.
+            // Spread endpoints ALONG the node-edge axis for parallel
+            // bundles so each link enters its own anchor without
+            // sliding off the edge. Earlier passes shifted perpendicular
+            // to the cable direction, which for diagonal cables pushed
+            // the endpoint off the node body entirely.
+            //
+            // Decision rule: if the link is more vertical than
+            // horizontal (|dy| > |dx|), spread along X — the cable
+            // enters the node's top/bottom edge, which is horizontal.
+            // Otherwise spread along Y — cable enters a side edge,
+            // which is vertical. Simple and matches the typical
+            // spine-leaf shape where nodes stack vertically.
             const { index, total } = this._parallelInfo(link)
             const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
+            const verticalLink = Math.abs(dy) >= Math.abs(dx)
+            const shiftX = verticalLink ? endpointShift : 0
+            const shiftY = verticalLink ? 0 : endpointShift
             const offset = this._linkOffset(link)
-            const esx = sx + px * endpointShift
-            const esy = sy + py * endpointShift
-            const etx = tx + px * endpointShift
-            const ety = ty + py * endpointShift
+            const esx = sx + shiftX, esy = sy + shiftY
+            const etx = tx + shiftX, ety = ty + shiftY
             const mx = (esx + etx) / 2 + px * offset
             const my = (esy + ety) / 2 + py * offset
             return `M${esx},${esy} Q${mx},${my} ${etx},${ety}`
@@ -5749,10 +5758,13 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             // sit on the curve, not on a phantom centerline.
             const { index, total } = this._parallelInfo(link)
             const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
+            const verticalLink = Math.abs(dy) >= Math.abs(dx)
+            const shiftX = verticalLink ? endpointShift : 0
+            const shiftY = verticalLink ? 0 : endpointShift
             const offset = this._linkOffset(link)
             return {
-                x: (sx + tx) / 2 + px * (endpointShift + offset * 0.5),
-                y: (sy + ty) / 2 + py * (endpointShift + offset * 0.5),
+                x: (sx + tx) / 2 + shiftX + px * offset * 0.5,
+                y: (sy + ty) / 2 + shiftY + py * offset * 0.5,
             }
         }
 
