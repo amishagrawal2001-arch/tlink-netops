@@ -2369,6 +2369,11 @@ export class TopologyService {
         // top of an eBGP underlay get spine-as-RR for EVPN signaling.
         const isIbgpRr = topo.overlayProtocol === 'ibgp-rr'
             || (!topo.overlayProtocol && topo.underlayProtocol === 'ibgp-rr')
+        // Fullmesh mode — same dual-AS pattern detection, separate flag so
+        // we can switch peering to loopback AND fullmesh-expand the
+        // neighbor list to cover node pairs without a direct link.
+        const isIbgpFullmesh = topo.overlayProtocol === 'ibgp-fullmesh'
+            || (!topo.overlayProtocol && topo.underlayProtocol === 'ibgp-fullmesh')
 
         for (const link of topo.links) {
             const srcNode = nodeMap.get(link.sourceNodeId)
@@ -2383,10 +2388,11 @@ export class TopologyService {
             const tgtIp = tgtPort.ipAddress.split('/')[0]
 
             if (srcNode.asn != null && tgtNode.asn != null) {
-                // For iBGP (same ASN in ibgp-rr mode): use loopback IPs for peering
-                // Never fall back to mgmtIp — it may be a hostname or OOB address
+                // For iBGP (same ASN in ibgp-rr / ibgp-fullmesh mode): peer on
+                // loopback IPs so the session survives a single-link failure.
+                // Never fall back to mgmtIp — it may be a hostname or OOB address.
                 const sameAsn = srcNode.asn === tgtNode.asn
-                const useLoopback = isIbgpRr && sameAsn
+                const useLoopback = (isIbgpRr || isIbgpFullmesh) && sameAsn
                 const srcLoopback = srcNode.loopbackIp?.split('/')[0]
                 const tgtLoopback = tgtNode.loopbackIp?.split('/')[0]
 
@@ -2410,6 +2416,45 @@ export class TopologyService {
                         ip: neighborIpForTgt, peerAsn: srcNode.asn,
                         portLabel: tgtPort.label, peerHostname: srcNode.label,
                     })
+                }
+            }
+        }
+
+        // ── iBGP fullmesh expansion ──────────────────────────────────────
+        // The link-driven loop above only creates BGP neighbors for nodes
+        // with a DIRECT link between them. iBGP fullmesh requires every
+        // routing node to peer with every other — even pairs without a
+        // direct link (transit via the rest of the underlay). Walk the
+        // routing-node set and add loopback peerings for any pair missing
+        // a same-AS entry. Pairs that already peered via the link loop
+        // get their link-IP entry upgraded to a loopback entry — losing
+        // the link-IP / port-label, but gaining link-failure resilience.
+        if (isIbgpFullmesh) {
+            const nonRoutingTypes = new Set(['server', 'pc', 'host'])
+            const wantLeafOnly = topo.ibgpScope === 'leaf-only'
+            const meshNodes = topo.nodes.filter(n => {
+                if (nonRoutingTypes.has(n.type)) { return false }
+                if (n.asn == null || !n.loopbackIp) { return false }
+                if (!wantLeafOnly) { return true }
+                const r = inferRole(n)
+                return r === 'leaf' || r === 'border-leaf' || r === 'tor'
+            })
+            for (const a of meshNodes) {
+                if (!bgpNeighborMap.has(a.id)) { bgpNeighborMap.set(a.id, []) }
+                const list = bgpNeighborMap.get(a.id)!
+                for (const b of meshNodes) {
+                    if (a.id === b.id || a.asn !== b.asn) { continue }
+                    const bLoop = b.loopbackIp!.split('/')[0]
+                    // Dedup by peer hostname so a link-IP entry from the
+                    // earlier pass is replaced (not duplicated) with the
+                    // loopback entry — keeping one session per neighbor.
+                    const existingIdx = list.findIndex(nb => nb.peerHostname === b.label)
+                    const entry = {
+                        ip: bLoop, peerAsn: b.asn!,
+                        portLabel: '', peerHostname: b.label,
+                    }
+                    if (existingIdx >= 0) { list[existingIdx] = entry }
+                    else { list.push(entry) }
                 }
             }
         }
