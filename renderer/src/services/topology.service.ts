@@ -1944,6 +1944,12 @@ export class TopologyService {
             const patch: Partial<Topology> = {
                 nodes: [...this.topology.nodes],
                 overlayEnabled: true,
+                // Persist the overlay protocol so the emitter knows what
+                // shape to give the OVERLAY BGP group. Without this,
+                // overlayNeighbors derivation can't distinguish RR-mode
+                // (peer with spines only) from fullmesh-mode (peer with
+                // everyone) and falls back to role-based defaults.
+                overlayProtocol: proto,
             }
             if (proto === 'ibgp-fullmesh') {
                 patch.ibgpScope = config.ibgpScope ?? 'all'
@@ -2511,6 +2517,12 @@ export class TopologyService {
         type LoopWithAs = { ip: string; overlayAs: number }
         const spineLoopbacksAll: LoopWithAs[] = []
         const leafLoopbacksAll: LoopWithAs[] = []
+        // Role-agnostic list — every routing node with a loopback. Used
+        // when overlay protocol is fullmesh on a topology where no node
+        // is classified as spine/leaf (e.g. generic "Switch-N" labels),
+        // so the OVERLAY iBGP group still gets a populated neighbor list.
+        const allRoutingLoopbacksAll: LoopWithAs[] = []
+        const nonRoutingTypes = new Set(['server', 'pc', 'host'])
         for (const node of topo.nodes) {
             const loopIp = node.loopbackIp?.split('/')[0]
             if (!loopIp || node.asn == null) { continue }
@@ -2520,6 +2532,9 @@ export class TopologyService {
                 spineLoopbacksAll.push({ ip: loopIp, overlayAs })
             } else if (r === 'leaf' || r === 'border-leaf' || r === 'tor') {
                 leafLoopbacksAll.push({ ip: loopIp, overlayAs })
+            }
+            if (!nonRoutingTypes.has(node.type)) {
+                allRoutingLoopbacksAll.push({ ip: loopIp, overlayAs })
             }
         }
         // Back-compat plain lists for legacy callers that don't filter by AS.
@@ -2705,6 +2720,24 @@ export class TopologyService {
                     // OVERLAY iBGP group.
                     const myOverlayAs = n.overlayAsn ?? n.asn
                     const sameAs = (e: LoopWithAs) => e.overlayAs === myOverlayAs
+                    // iBGP-fullmesh overlay: every routing node peers with
+                    // every other routing node's loopback regardless of
+                    // role. Uses the role-agnostic list so generic-labeled
+                    // topologies (no inferred spine/leaf) still get a
+                    // populated OVERLAY group.
+                    const isFullmeshOverlay = topo.overlayProtocol === 'ibgp-fullmesh'
+                        || (!topo.overlayProtocol && topo.underlayProtocol === 'ibgp-fullmesh')
+                    if (isFullmeshOverlay) {
+                        if (topo.ibgpScope === 'leaf-only') {
+                            // leaf-only meshes only role-classified leaves.
+                            return isLeafRole
+                                ? leafLoopbacksAll.filter(e => e.ip !== loopIp && sameAs(e)).map(e => e.ip)
+                                : []
+                        }
+                        return allRoutingLoopbacksAll
+                            .filter(e => e.ip !== loopIp && sameAs(e))
+                            .map(e => e.ip)
+                    }
                     if (topo.ibgpScope === 'leaf-only') {
                         return isLeafRole
                             ? leafLoopbacksAll.filter(e => e.ip !== loopIp && sameAs(e)).map(e => e.ip)
