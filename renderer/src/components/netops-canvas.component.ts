@@ -5419,12 +5419,19 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
      *  its line landed almost on top of the next line's centerline,
      *  producing the stacked-text effect on dense Clos fabrics).
      *  24 gives ~12 px clearance for the label between adjacent lines. */
-    private readonly PARALLEL_GAP = 36
+    private readonly PARALLEL_GAP = 24
     /** Per-link stagger along the link direction so 4+ parallel IP
      *  labels don't sit at the same X even when their Y values are
      *  close. Scaled by the same (index - (total-1)/2) factor used for
      *  the perpendicular offset. */
-    private readonly PARALLEL_TANGENT_STAGGER = 28
+    private readonly PARALLEL_TANGENT_STAGGER = 18
+    /** Perpendicular shift applied to BOTH endpoints of parallel links
+     *  in curved mode so each link enters / exits the node at its own
+     *  edge point — like real cables into a switch chassis — instead of
+     *  all converging at the node center and fanning out in the middle.
+     *  Keeps the compact look the user wanted while still giving each
+     *  link a distinct anchor. */
+    private readonly PARALLEL_ENDPOINT_GAP = 14
 
     private _parallelInfo (link: TopologyLink): { index: number; total: number } {
         let cached = this._parallelCache.get(link.id)
@@ -5450,12 +5457,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (hasAnchor) { return 0 }
         const { index, total } = this._parallelInfo(link)
         if (total === 1) { return -20 }
-        // Curved-mode parallel step. Bumped from 55 → 100 so 4 parallel
-        // links fan out enough that the midpoint-derived label
-        // positions (perp * offset * 0.5) have ~25 px between adjacent
-        // labels even on links that point mostly horizontal/vertical
-        // (where perp Y or X contribution is large).
-        const step = 100
+        // Curved-mode parallel step (back to the original tighter value
+        // — label separation now comes from PARALLEL_ENDPOINT_GAP +
+        // PARALLEL_TANGENT_STAGGER, not from a wider middle bow).
+        const step = 55
         const start = -((total - 1) / 2) * step
         return start + index * step
     }
@@ -5686,10 +5691,20 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const px = -dy / len, py = dx / len
 
         if (this.linkStyleCurved) {
+            // Spread endpoints perpendicular for parallel bundles so each
+            // link enters its own anchor on the node edge instead of all
+            // converging at the center. Result reads like a real cable
+            // bundle — 4 distinct cables, not a 4-line spider.
+            const { index, total } = this._parallelInfo(link)
+            const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
             const offset = this._linkOffset(link)
-            const mx = (sx + tx) / 2 + px * offset
-            const my = (sy + ty) / 2 + py * offset
-            return `M${sx},${sy} Q${mx},${my} ${tx},${ty}`
+            const esx = sx + px * endpointShift
+            const esy = sy + py * endpointShift
+            const etx = tx + px * endpointShift
+            const ety = ty + py * endpointShift
+            const mx = (esx + etx) / 2 + px * offset
+            const my = (esy + ety) / 2 + py * offset
+            return `M${esx},${esy} Q${mx},${my} ${etx},${ety}`
         }
 
         // Straight mode: only apply compact auto-shift for parallel links.
@@ -5730,10 +5745,14 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const px = -dy / len, py = dx / len
 
         if (this.linkStyleCurved) {
+            // Mirror the endpoint spread from _computeLinkPath so labels
+            // sit on the curve, not on a phantom centerline.
+            const { index, total } = this._parallelInfo(link)
+            const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
             const offset = this._linkOffset(link)
             return {
-                x: (sx + tx) / 2 + px * offset * 0.5,
-                y: (sy + ty) / 2 + py * offset * 0.5,
+                x: (sx + tx) / 2 + px * (endpointShift + offset * 0.5),
+                y: (sy + ty) / 2 + py * (endpointShift + offset * 0.5),
             }
         }
 
