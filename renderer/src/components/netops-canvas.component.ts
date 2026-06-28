@@ -5419,12 +5419,12 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
      *  its line landed almost on top of the next line's centerline,
      *  producing the stacked-text effect on dense Clos fabrics).
      *  24 gives ~12 px clearance for the label between adjacent lines. */
-    private readonly PARALLEL_GAP = 24
+    private readonly PARALLEL_GAP = 36
     /** Per-link stagger along the link direction so 4+ parallel IP
      *  labels don't sit at the same X even when their Y values are
      *  close. Scaled by the same (index - (total-1)/2) factor used for
      *  the perpendicular offset. */
-    private readonly PARALLEL_TANGENT_STAGGER = 18
+    private readonly PARALLEL_TANGENT_STAGGER = 28
 
     private _parallelInfo (link: TopologyLink): { index: number; total: number } {
         let cached = this._parallelCache.get(link.id)
@@ -5450,16 +5450,27 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (hasAnchor) { return 0 }
         const { index, total } = this._parallelInfo(link)
         if (total === 1) { return -20 }
-        const step = 55
+        // Curved-mode parallel step. Bumped from 55 → 100 so 4 parallel
+        // links fan out enough that the midpoint-derived label
+        // positions (perp * offset * 0.5) have ~25 px between adjacent
+        // labels even on links that point mostly horizontal/vertical
+        // (where perp Y or X contribution is large).
+        const step = 100
         const start = -((total - 1) / 2) * step
         return start + index * step
     }
 
     // Effective offset = base + user's manual bendOffset (curved) or lateral shift (straight).
     private _linkOffset (link: TopologyLink): number {
-        return (link.bendOffset ?? 0) !== 0
-            ? link.bendOffset!
-            : this._baseOffset(link)
+        // For parallel bundles (≥2 links between same pair), the auto-fan
+        // is mandatory — otherwise old persisted bendOffset values from a
+        // previous session can override the fan and cause labels to stack.
+        // For singletons, bendOffset still wins (operator's manual bend).
+        const { total } = this._parallelInfo(link)
+        const base = this._baseOffset(link)
+        const userBend = link.bendOffset ?? 0
+        if (total > 1) { return base }
+        return userBend !== 0 ? userBend : base
     }
 
     /**
