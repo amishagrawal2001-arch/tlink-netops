@@ -2614,8 +2614,14 @@ export class TopologyService {
             const nodeRole = inferRole(n)
             const isSpineRole = nodeRole === 'spine' || nodeRole === 'super-spine'
             const isLeafRole = nodeRole === 'leaf' || nodeRole === 'border-leaf' || nodeRole === 'tor'
+            // Generic-labeled nodes that got an explicit overlay-AS or
+            // run on a topology with an explicit overlay protocol also
+            // count as having overlay intent — the operator went through
+            // Set Protocol → Apply as overlay and expects the OVERLAY
+            // BGP group to materialize even before adding VLANs.
+            const hasOverlayIntent = n.overlayAsn != null || !!topo.overlayProtocol
             const overlay = topoOverlay && hasAsn
-                ? (isSpineRole || hasVlans)
+                ? (isSpineRole || hasVlans || hasOverlayIntent)
                 : false
 
             // ERB (symmetric): spines are L3-only RRs — no VLANs, no VNI
