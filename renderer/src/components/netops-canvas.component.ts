@@ -5414,25 +5414,6 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     // Returns { index, total } of this link among all parallel links between the same endpoint pair.
-    /** Perpendicular gap between adjacent lines in a parallel bundle.
-     *  Was 10 — too tight for IP labels (each label rendered +10 below
-     *  its line landed almost on top of the next line's centerline,
-     *  producing the stacked-text effect on dense Clos fabrics).
-     *  24 gives ~12 px clearance for the label between adjacent lines. */
-    private readonly PARALLEL_GAP = 24
-    /** Per-link stagger along the link direction so 4+ parallel IP
-     *  labels don't sit at the same X even when their Y values are
-     *  close. Scaled by the same (index - (total-1)/2) factor used for
-     *  the perpendicular offset. */
-    private readonly PARALLEL_TANGENT_STAGGER = 18
-    /** Perpendicular shift applied to BOTH endpoints of parallel links
-     *  in curved mode so each link enters / exits the node at its own
-     *  edge point — like real cables into a switch chassis — instead of
-     *  all converging at the node center and fanning out in the middle.
-     *  Keeps the compact look the user wanted while still giving each
-     *  link a distinct anchor. */
-    private readonly PARALLEL_ENDPOINT_GAP = 14
-
     private _parallelInfo (link: TopologyLink): { index: number; total: number } {
         let cached = this._parallelCache.get(link.id)
         if (cached) { return cached }
@@ -5457,9 +5438,6 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (hasAnchor) { return 0 }
         const { index, total } = this._parallelInfo(link)
         if (total === 1) { return -20 }
-        // Curved-mode parallel step (back to the original tighter value
-        // — label separation now comes from PARALLEL_ENDPOINT_GAP +
-        // PARALLEL_TANGENT_STAGGER, not from a wider middle bow).
         const step = 55
         const start = -((total - 1) / 2) * step
         return start + index * step
@@ -5467,15 +5445,9 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     // Effective offset = base + user's manual bendOffset (curved) or lateral shift (straight).
     private _linkOffset (link: TopologyLink): number {
-        // For parallel bundles (≥2 links between same pair), the auto-fan
-        // is mandatory — otherwise old persisted bendOffset values from a
-        // previous session can override the fan and cause labels to stack.
-        // For singletons, bendOffset still wins (operator's manual bend).
-        const { total } = this._parallelInfo(link)
-        const base = this._baseOffset(link)
-        const userBend = link.bendOffset ?? 0
-        if (total > 1) { return base }
-        return userBend !== 0 ? userBend : base
+        return (link.bendOffset ?? 0) !== 0
+            ? link.bendOffset!
+            : this._baseOffset(link)
     }
 
     /**
@@ -5691,35 +5663,16 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const px = -dy / len, py = dx / len
 
         if (this.linkStyleCurved) {
-            // Spread endpoints ALONG the node-edge axis for parallel
-            // bundles so each link enters its own anchor without
-            // sliding off the edge. Earlier passes shifted perpendicular
-            // to the cable direction, which for diagonal cables pushed
-            // the endpoint off the node body entirely.
-            //
-            // Decision rule: if the link is more vertical than
-            // horizontal (|dy| > |dx|), spread along X — the cable
-            // enters the node's top/bottom edge, which is horizontal.
-            // Otherwise spread along Y — cable enters a side edge,
-            // which is vertical. Simple and matches the typical
-            // spine-leaf shape where nodes stack vertically.
-            const { index, total } = this._parallelInfo(link)
-            const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
-            const verticalLink = Math.abs(dy) >= Math.abs(dx)
-            const shiftX = verticalLink ? endpointShift : 0
-            const shiftY = verticalLink ? 0 : endpointShift
             const offset = this._linkOffset(link)
-            const esx = sx + shiftX, esy = sy + shiftY
-            const etx = tx + shiftX, ety = ty + shiftY
-            const mx = (esx + etx) / 2 + px * offset
-            const my = (esy + ety) / 2 + py * offset
-            return `M${esx},${esy} Q${mx},${my} ${etx},${ety}`
+            const mx = (sx + tx) / 2 + px * offset
+            const my = (sy + ty) / 2 + py * offset
+            return `M${sx},${sy} Q${mx},${my} ${tx},${ty}`
         }
 
         // Straight mode: only apply compact auto-shift for parallel links.
         // Ignore curved-mode manual bend offset so endpoints remain visually anchored.
         const { index, total } = this._parallelInfo(link)
-        const autoShift = total === 1 ? 0 : (-((total - 1) / 2) + index) * this.PARALLEL_GAP
+        const autoShift = total === 1 ? 0 : (-((total - 1) / 2) + index) * 10
         const shift = autoShift
         return `M${sx + px * shift},${sy + py * shift} L${tx + px * shift},${ty + py * shift}`
     }
@@ -5754,58 +5707,20 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const px = -dy / len, py = dx / len
 
         if (this.linkStyleCurved) {
-            // Mirror the endpoint spread from _computeLinkPath so labels
-            // sit on the curve, not on a phantom centerline.
-            const { index, total } = this._parallelInfo(link)
-            const endpointShift = total > 1 ? (-((total - 1) / 2) + index) * this.PARALLEL_ENDPOINT_GAP : 0
-            const verticalLink = Math.abs(dy) >= Math.abs(dx)
-            const shiftX = verticalLink ? endpointShift : 0
-            const shiftY = verticalLink ? 0 : endpointShift
             const offset = this._linkOffset(link)
             return {
-                x: (sx + tx) / 2 + shiftX + px * offset * 0.5,
-                y: (sy + ty) / 2 + shiftY + py * offset * 0.5,
+                x: (sx + tx) / 2 + px * offset * 0.5,
+                y: (sy + ty) / 2 + py * offset * 0.5,
             }
         }
 
         // Straight mode midpoint follows straight auto-shift only.
         const { index, total } = this._parallelInfo(link)
-        const shift = total === 1 ? 0 : (-((total - 1) / 2) + index) * this.PARALLEL_GAP
+        const shift = total === 1 ? 0 : (-((total - 1) / 2) + index) * 10
         return {
             x: (sx + tx) / 2 + px * shift,
             y: (sy + ty) / 2 + py * shift,
         }
-    }
-
-    /** Label position for a link — same as linkMidpoint plus an along-
-     *  the-link tangent stagger when this link is part of a parallel
-     *  bundle. Without the tangent stagger, 4 parallel labels share the
-     *  midpoint and only the perpendicular shift separates them — tight
-     *  even at PARALLEL_GAP=24. With the stagger they cascade
-     *  diagonally instead of stacking in a vertical column.
-     *
-     *  Direction sign flip: the perpendicular shift's Y component is
-     *  `tx * step` (because perp = (-ty, tx)) and the tangent shift's Y
-     *  component is `ty * step`. If `tx` and `ty` have opposite signs
-     *  (link goes down-left or up-right), a naive same-sign tangent
-     *  stagger CANCELS the perpendicular Y spread — labels collapse
-     *  onto a tight horizontal band (which was the left-side hairball
-     *  in the prior pass). Flipping by sign(tx*ty) makes the stagger
-     *  always REINFORCE the perpendicular Y spread regardless of which
-     *  diagonal the link runs. Same-sign diagonals are unchanged. */
-    linkLabelPos (link: TopologyLink): { x: number; y: number } {
-        const mid = this.linkMidpoint(link)
-        const { index, total } = this._parallelInfo(link)
-        if (total <= 1) { return mid }
-        const sc = this._linkEndpoint(link.sourceNodeId, link.sourceAnnotationId, undefined, link.sourceAnchorX, link.sourceAnchorY)
-        const tc = this._linkEndpoint(link.targetNodeId, link.targetAnnotationId, undefined, link.targetAnchorX, link.targetAnchorY)
-        if (!sc || !tc) { return mid }
-        const dx = tc.x - sc.x, dy = tc.y - sc.y
-        const len = Math.sqrt(dx * dx + dy * dy) || 1
-        const tx = dx / len, ty = dy / len
-        const dirSign = Math.sign(tx * ty) || 1
-        const tangentShift = (-((total - 1) / 2) + index) * this.PARALLEL_TANGENT_STAGGER * dirSign
-        return { x: mid.x + tx * tangentShift, y: mid.y + ty * tangentShift }
     }
 
     linkLabel (link: TopologyLink): string {
