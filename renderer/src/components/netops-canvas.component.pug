@@ -4313,10 +4313,13 @@
               input(type='checkbox', [(ngModel)]='protocolAutoAssignLinks')
               span Auto-assign link IPs (for BGP adjacency / IGP interfaces)
         //- ASN-reset warning — only shown when the topology already has
-        //- ASNs assigned and the chosen protocol will overwrite them.
+        //- ASNs assigned AND the chosen protocol will actually overwrite
+        //- them. Both "Keep existing ASNs" and "Apply as EVPN overlay"
+        //- preserve the underlay AS, so the warning is wrong (and
+        //- contradicts the green note above) when either is checked.
         //- Pushing a new AS to a live device resets every BGP session
         //- that used the old AS as `local-as` → ~30 s outage.
-        .svc-asn-warning(*ngIf='topologyHasExistingAsn && (protocolChoice === "ebgp" || protocolChoice === "ibgp-rr" || protocolChoice === "ibgp-fullmesh")')
+        .svc-asn-warning(*ngIf='topologyHasExistingAsn && !protocolKeepExistingAsn && !protocolApplyAsOverlay && (protocolChoice === "ebgp" || protocolChoice === "ibgp-rr" || protocolChoice === "ibgp-fullmesh")')
           | ⚠ ASNs are already set on your topology. Apply will overwrite them
           | — on live devices, this resets every BGP session for ~30 s after
           | push. Greenfield deployments can ignore this.
