@@ -924,12 +924,18 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set protocols bgp group OVERLAY neighbor ${peer}`)
                 }
             } else {
-                // ── Default-switch mode (standard EVPN-VXLAN) ─────────────────
+                // ── Default-switch mode (BGP scaffolding only) ────────────────
+                // Junos support is MAC-VRF-only — the legacy default-switch
+                // VXLAN/VTEP stanzas (`protocols evpn encapsulation vxlan`,
+                // `extended-vni-list all`, `switch-options vtep-source-
+                // interface lo0.0`) are NOT emitted. Those settings now
+                // live inside each MAC-VRF routing-instance. When the
+                // topology has overlay enabled but MAC-VRF is off, this
+                // branch still emits the OVERLAY BGP group so operators
+                // can stand up overlay peerings; tenant emit only happens
+                // after they turn MAC-VRF on.
                 lines.push('')
-                lines.push('# EVPN-VXLAN overlay')
-                lines.push('set protocols evpn encapsulation vxlan')
-                lines.push('set protocols evpn extended-vni-list all')
-                lines.push('set switch-options vtep-source-interface lo0.0')
+                lines.push('# EVPN-VXLAN overlay (BGP scaffolding)')
                 lines.push('set protocols bgp group OVERLAY type internal')
                 lines.push(`set protocols bgp group OVERLAY local-address ${vtep}`)
                 lines.push('set protocols bgp group OVERLAY family evpn signaling')
