@@ -667,7 +667,17 @@ function emitBgpUnderlay (vendorKey: string, ctx: VendorConfigContext): string[]
 
 function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[] {
     const isSpineRR = ctx.macVrfEnabled && (ctx.nodeRole === 'spine' || ctx.nodeRole === 'super-spine')
-    if (!ctx.overlayEnabled || !ctx.asn || (!ctx.vniMappings?.length && !isSpineRR)) { return [] }
+    const hasOverlayPeers = (ctx.overlayNeighbors?.length ?? 0) > 0
+    // Bail only when there's literally nothing to emit. The previous guard
+    // returned [] whenever vniMappings was empty and the node wasn't a
+    // MAC-VRF spine RR — which silently dropped the OVERLAY BGP group on
+    // generic-labeled topologies that hadn't been given VLANs yet (e.g.
+    // dual-AS scaffolding: eBGP underlay + iBGP overlay configured first,
+    // tenants added later). Now: if the operator enabled overlay AND we
+    // have overlay peers to talk to, emit the group regardless of VLAN
+    // state. Mappings/RR paths still take priority when present.
+    if (!ctx.overlayEnabled || !ctx.asn) { return [] }
+    if (!ctx.vniMappings?.length && !isSpineRR && !hasOverlayPeers) { return [] }
     const asn = ctx.asn
     const vtep = ctx.vtepSourceIp ?? ''
     const overlayPeers = ctx.overlayNeighbors ?? []
