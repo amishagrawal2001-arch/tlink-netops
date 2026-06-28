@@ -453,6 +453,14 @@ function emitBgpUnderlay (vendorKey: string, ctx: VendorConfigContext): string[]
                 lines.push('set protocols bgp group IBGP multipath')
             }
             lines.push('set routing-options forwarding-table export load-balance-policy')
+            // EVPN ingress forwarding optimization (chained composite next-hop).
+            // Recommended by the customer sample doc on every EVPN VTEP and
+            // re-origination point — without it the forwarding plane falls
+            // back to a less efficient lookup path on QFX5240. Gated on
+            // overlayEnabled so it only fires for EVPN-VXLAN fabrics.
+            if (ctx.overlayEnabled) {
+                lines.push('set routing-options forwarding-table chained-composite-next-hop ingress evpn')
+            }
             lines.push('set policy-options policy-statement load-balance-policy then load-balance per-packet')
             lines.push('set policy-options policy-statement EXPORT-LOOPBACK term 1 from protocol direct')
             if (rid) { lines.push(`set policy-options policy-statement EXPORT-LOOPBACK term 1 from route-filter ${rid}/32 exact`) }
@@ -2526,7 +2534,19 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes advertise direct-nexthop`)
         lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes encapsulation vxlan`)
         lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes vni ${v.routingVni}`)
-        if (v.exportPolicy) {
+        // Export policy on ip-prefix-routes only attaches on the iGW (the
+        // re-origination point that filters what crosses the DCI). Sample
+        // doc has NO export on leaf VRFs — leaves simply advertise their
+        // directly-connected subnets and don't need filtering. For VRFs
+        // without an interconnect at all (no stitching), emit on every
+        // member node as before.
+        const hasInterco = !!v.interconnect
+        const isIgwMember = hasInterco && (
+            v.interconnectNodes
+                ? v.interconnectNodes.includes(myIndex)
+                : true
+        )
+        if (v.exportPolicy && (!hasInterco || isIgwMember)) {
             lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes export ${v.exportPolicy}`)
         }
 
@@ -2549,12 +2569,17 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
             lines.push(`set routing-instances ${safeName} interface lo0.1`)
         }
 
-        // Interconnect stanza — only on iGW members.
-        const emitInterco = v.interconnect && (
-            v.interconnectNodes
-                ? v.interconnectNodes.includes(myIndex)
-                : true
-        )
+        // Interconnect stanza — only on iGW members of a multi-domain
+        // topology. Suppress when the local node has no `dci-overlay`
+        // peers configured: in a single-domain topology the
+        // interconnect{} block is functionally inert (no remote iGW to
+        // send the re-originated routes to), and emitting it leaves
+        // confusing-looking stale config on the device. The
+        // dci-overlay BGP group emit is gated the same way, so the two
+        // stay consistent — both present (multi-domain) or both
+        // absent (single-domain).
+        const hasDciPeer = (ctx.dciOverlayNeighbors?.length ?? 0) > 0
+        const emitInterco = hasDciPeer && isIgwMember
         if (emitInterco && v.interconnect) {
             const ic = v.interconnect
             if (ic.routeDistinguisher) {
@@ -2570,9 +2595,6 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
             // domain-path-id receive on the dci-overlay group.
             if (ic.domainId) {
                 lines.push(`set routing-instances ${safeName} protocols evpn interconnect domain-path-id ${ic.domainId}`)
-            }
-            if (ic.routingVni !== undefined) {
-                lines.push(`# interconnect-side routing VNI: ${ic.routingVni}`)
             }
             if (ic.mapsToVrfId) {
                 const target = vrfs.find(x => x.id === ic.mapsToVrfId)
