@@ -9366,6 +9366,19 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             } catch (err) {
                 this.statusMsg = `Save failed: ${(err as Error).message ?? 'unknown error'}`
             }
+        } else {
+            // Browser fallback — match saveTopology() behavior so Save As
+            // works the same way regardless of which entry point the
+            // user picked.
+            const blob = new Blob([json], { type: 'application/json' })
+            const url  = URL.createObjectURL(blob)
+            const a    = document.createElement('a')
+            a.href     = url
+            a.download = `${this.topology.name.replace(/\s+/g, '_')}.topo.json`
+            a.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+            this.svc.notifySaved()
+            this.statusMsg = 'Topology downloaded'
         }
         this.cdr.markForCheck()
     }
