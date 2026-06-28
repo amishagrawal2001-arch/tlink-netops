@@ -2994,6 +2994,34 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         })
     }
 
+    /** Commit an in-place port-label edit. Validates non-empty + no
+     *  duplicate against other ports on the same node — silently reverts
+     *  the draft when either check fails, since the validation is a hard
+     *  constraint (duplicate labels would produce ambiguous \`set
+     *  interfaces <name>\` emit lines) and a noisy error would feel
+     *  punitive for a quick inline edit. */
+    applyPortLabel (portId: string): void {
+        if (!this.nodeId || !this.node) { return }
+        const port = this.node.ports.find(p => p.id === portId)
+        if (!port) { return }
+        const draft = (this.portDrafts[portId]?.label ?? '').trim()
+        // Empty or unchanged → revert draft + bail.
+        if (!draft || draft === port.label) {
+            this.portDrafts[portId] = { ...this.portDrafts[portId], label: port.label }
+            return
+        }
+        // Duplicate against another port on the same node would break
+        // emit (two \`set interfaces <name>\` lines). Revert + bail.
+        const collision = this.node.ports.some(p => p.id !== portId && p.label === draft)
+        if (collision) {
+            this.portGenMsg = `Interface "${draft}" already exists on this node`
+            this.portDrafts[portId] = { ...this.portDrafts[portId], label: port.label }
+            this.cdr.markForCheck()
+            return
+        }
+        this.svc.updatePort(this.nodeId, portId, { label: draft })
+    }
+
     applyPortSpeed (portId: string, speed: PortSpeed | undefined): void {
         if (!this.nodeId || !this.node) { return }
         const port = this.node.ports.find(p => p.id === portId)

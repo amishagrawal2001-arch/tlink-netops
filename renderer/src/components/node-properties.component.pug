@@ -600,7 +600,14 @@
             )
               span(*ngIf='portDrafts[port.id]?.enabled') ●
               span(*ngIf='!portDrafts[port.id]?.enabled') ○
-            .port-label {{ port.label }}
+            input.port-label-input(
+              type='text',
+              [ngModel]='portDrafts[port.id]?.label',
+              (ngModelChange)='portDrafts[port.id].label = $event',
+              (blur)='applyPortLabel(port.id)',
+              (keydown.enter)='$any($event.target).blur()',
+              title='Interface name (e.g. et-0/0/17, xe-0/0/0, swp1). Press Enter or blur to apply.'
+            )
           .port-row-right
             .port-link-badge(*ngIf='portIsLinked(port.id)', [title]='"Connected to: " + portLinkMap[port.id]')
               | ⇄ {{ portLinkMap[port.id] }}

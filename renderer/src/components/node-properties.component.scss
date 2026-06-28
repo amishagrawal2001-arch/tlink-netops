@@ -612,6 +612,34 @@ $radius:      6px;
     font-family: 'Courier New', monospace;
 }
 
+// Inline editable variant — looks like the static .port-label until
+// hover/focus reveals the edit affordance. Width tracks the value so
+// short names don't waste space and long names get room to breathe.
+.port-label-input {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 1px 4px;
+    margin: -1px 0; // keep row height stable vs the old static label
+    min-width: 80px;
+    max-width: 180px;
+    width: 100%;
+
+    &:hover:not(:focus) {
+        border-color: var(--panel-border, rgba(255, 255, 255, 0.1));
+        background: var(--panel-bg-soft, rgba(255, 255, 255, 0.04));
+    }
+    &:focus {
+        outline: none;
+        border-color: var(--accent);
+        background: var(--panel-bg, rgba(0, 0, 0, 0.2));
+    }
+}
+
 .port-row-right {
     display: flex;
     align-items: center;
