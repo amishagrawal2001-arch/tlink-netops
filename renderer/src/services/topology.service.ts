@@ -794,6 +794,13 @@ export class TopologyService {
             this._topology$.next(t)
             this._selectedNode$.next(null)
             this._selectedLink$.next(null)
+            // Re-emit every node's startupConfig against the CURRENT emitter.
+            // The saved JSON carries config strings frozen at save-time; if the
+            // emitter has changed since (new rules, removed legacy stanzas,
+            // bug fixes), loading the file would show stale config until
+            // something else triggered a regen. Force a regen here so the
+            // viewer always reflects the live emitter.
+            this._regenerateConfigs(true)
             return true
         } catch { return false }
     }
