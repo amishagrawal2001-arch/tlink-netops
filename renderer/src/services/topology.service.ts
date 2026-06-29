@@ -380,6 +380,16 @@ export class TopologyService {
         if (!node) { return }
         const ports = node.ports.map(p => p.id === portId ? { ...p, ...changes } : p)
         this._patchNode(nodeId, { ports })
+        // Every port field that goes through this method (label, ipAddress,
+        // ipv6Address, description, speed, vlanMode, vlan, trunk*, enabled)
+        // is read by the emitter at regen time. Without re-running the
+        // emit, node.startupConfig drifts from the in-memory topology and
+        // the user sees stale config in the side panel / config viewer
+        // after each edit — most obvious on rename, where the new
+        // interface name doesn't show up in `set interfaces ...` lines
+        // until something else triggers a regen. Re-emit immediately so
+        // edits propagate visually.
+        this._regenerateConfigs()
     }
 
     // ── Node status ────────────────────────────────────────────────────────
