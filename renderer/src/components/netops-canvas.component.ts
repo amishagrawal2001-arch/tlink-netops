@@ -6140,6 +6140,23 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     t2TenantName = ''
     t2TenantVlanId: number | null = null
     t2TenantError = ''
+    /** Empty string = "no L3 VRF attach" (pure L2 stretch). Otherwise the
+     *  VrfDefinition.id of the VRF whose vlans[] should receive this T2
+     *  VLAN, making the IRB cross-DC routable. */
+    t2TenantAttachToVrfId = ''
+
+    /** Dropdown options for the "Attach IRB to L3 VRF" picker in the T2
+     *  dialog. Includes a leading "None" entry so the dropdown can render
+     *  even on topologies with no T5 VRFs (it stays hidden via *ngIf when
+     *  the array length is ≤ 1). */
+    get t2TenantVrfOptions (): { id: string; label: string }[] {
+        const vrfs = (this.svc.topology as any)?.vrfs as any[] | undefined
+        const opts: { id: string; label: string }[] = [{ id: '', label: 'None — L2 only (IRB in inet.0)' }]
+        for (const v of (vrfs ?? [])) {
+            opts.push({ id: v.id, label: `${v.name} (vni ${v.routingVni})` })
+        }
+        return opts
+    }
 
     /** True for any EVPN-VXLAN fabric that has the MAC-VRF + IRB shape —
      *  the only place an L2-stretch tenant makes sense to add quickly.
@@ -6198,6 +6215,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const tenantCount = vrfs?.length ?? 0
         this.t2TenantName = `Tenant-L2-${String.fromCharCode(65 + tenantCount)}`
         this.t2TenantVlanId = nextVlan
+        this.t2TenantAttachToVrfId = ''   // default to pure L2 stretch
         this.t2TenantError = ''
         this.showT2TenantDialog = true
         this.cdr.markForCheck()
@@ -6210,14 +6228,18 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (!Number.isFinite(vlanId) || vlanId < 1 || vlanId > 4094) {
             this.t2TenantError = 'VLAN ID must be 1–4094'; this.cdr.markForCheck(); return
         }
-        const ok = this.svc.addT2Tenant({ tenantName: name, vlanId })
+        const attachToVrfId = this.t2TenantAttachToVrfId || undefined
+        const ok = this.svc.addT2Tenant({ tenantName: name, vlanId, attachToVrfId })
         if (!ok) {
             this.t2TenantError = `VLAN ${vlanId} already exists OR no leaves found in topology`
             this.cdr.markForCheck()
             return
         }
         const vniBase = (this.svc.topology as any)?.vniBase ?? 10000
-        this.statusMsg = `Added T2 tenant "${name}" — VLAN ${vlanId}, L2 VNI ${vniBase + vlanId}`
+        const vrfNote = attachToVrfId
+            ? `, IRB attached to ${this.t2TenantVrfOptions.find(o => o.id === attachToVrfId)?.label ?? attachToVrfId}`
+            : ''
+        this.statusMsg = `Added T2 tenant "${name}" — VLAN ${vlanId}, L2 VNI ${vniBase + vlanId}${vrfNote}`
         this.showT2TenantDialog = false
         this.cdr.markForCheck()
     }

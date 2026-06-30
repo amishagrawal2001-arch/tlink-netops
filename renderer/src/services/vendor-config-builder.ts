@@ -747,7 +747,13 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} protocols evpn default-gateway no-gateway-community`)
                     lines.push(`set routing-instances ${vrfName} vtep-source-interface lo0.0`)
                     lines.push(`set routing-instances ${vrfName} route-distinguisher ${rid}:${rdIdx}`)
-                    lines.push(`set routing-instances ${vrfName} vrf-target target:1:${m.vni}`)
+                    // \`vrf-target auto\` lets Junos derive a per-VLAN RT from
+                    // the VNI rather than locking every Type-2 route to one
+                    // hardcoded community — operators can then selectively
+                    // import per-VLAN. The old form (target:1:<vni>) put an
+                    // unusable AS=1 on the community AND collapsed all VLANs
+                    // onto one RT.
+                    lines.push(`set routing-instances ${vrfName} vrf-target auto`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
                     // Tenant IRB: bind the anycast gateway directly into this
@@ -796,7 +802,11 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} protocols evpn default-gateway no-gateway-community`)
                     lines.push(`set routing-instances ${vrfName} vtep-source-interface lo0.0`)
                     lines.push(`set routing-instances ${vrfName} route-distinguisher ${rid}:${rdIdx}`)
-                    lines.push(`set routing-instances ${vrfName} vrf-target target:1:${sharedMappings[0]?.vni ?? 50000}`)
+                    // vlan-aware MAC-VRF needs per-VLAN RT distinction to be
+                    // useful — `vrf-target auto` makes Junos auto-derive one
+                    // per VNI. The old static form put all VLANs under one
+                    // RT, defeating the point of vlan-aware service-type.
+                    lines.push(`set routing-instances ${vrfName} vrf-target auto`)
                     for (const m of sharedMappings) {
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
@@ -856,7 +866,11 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} protocols evpn default-gateway no-gateway-community`)
                     lines.push(`set routing-instances ${vrfName} vtep-source-interface lo0.0`)
                     lines.push(`set routing-instances ${vrfName} route-distinguisher ${rid}:${rdIdx}`)
-                    lines.push(`set routing-instances ${vrfName} vrf-target target:1:${bundleVni}`)
+                    // vlan-bundle collapses every VLAN onto one bridge
+                    // domain + VNI, so the auto-derived RT lands on a
+                    // single value — same shape as the static form but
+                    // with a sane (not AS=1) community.
+                    lines.push(`set routing-instances ${vrfName} vrf-target auto`)
                     const vlanIdList = bundleMappings.map(m => m.vlanId).join(',')
                     lines.push(`set routing-instances ${vrfName} vlans bundle vlan-id-list ${vlanIdList}`)
                     lines.push(`set routing-instances ${vrfName} vlans bundle vxlan vni ${bundleVni}`)

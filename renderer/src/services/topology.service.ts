@@ -2961,6 +2961,14 @@ export class TopologyService {
     addT2Tenant (params: {
         tenantName: string
         vlanId: number
+        /** When provided, attach the tenant's IRB to this T5 VRF so the
+         *  subnet is reachable cross-DC (not just L2-stretched within the
+         *  fabric). The IRB stays in the MAC-VRF for the L2 stretch
+         *  AND gets added to the named VRF's vlans[] so emitJunosT5Vrfs
+         *  emits `set routing-instances <vrf> interface irb.<vlanId>`
+         *  on every member node. Omit for pure L2-only (IRB sits in
+         *  inet.0). */
+        attachToVrfId?: string
     }): boolean {
         const topo = this.topology
         if (!params.tenantName.trim()) { return false }
@@ -3000,7 +3008,24 @@ export class TopologyService {
             return { ...n, vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }] }
         })
 
-        this._patch({ nodes: updatedNodes })
+        const patch: Partial<Topology> = { nodes: updatedNodes }
+
+        // Optional L3 VRF attach — adds the VLAN to the target VRF's
+        // vlans[] so the emitter binds `interface irb.<vlanId>` to
+        // that VRF on every member node. Without this, T2 IRBs sit
+        // in inet.0 and the subnet isn't advertised as a T5 prefix
+        // across the DCI.
+        if (params.attachToVrfId && vrfs?.length) {
+            const target = vrfs.find(v => v.id === params.attachToVrfId)
+            if (target) {
+                const updatedVrfs = vrfs.map(v => v.id === params.attachToVrfId
+                    ? { ...v, vlans: [...(v.vlans ?? []), params.vlanId] }
+                    : v)
+                ;(patch as any).vrfs = updatedVrfs
+            }
+        }
+
+        this._patch(patch)
         this._regenerateConfigs(true)
         return true
     }

@@ -3128,6 +3128,17 @@
       )
       .auto-ip-hint 1–4094 (must be unique across the topology)
 
+      //- Optional L3 attach — bind the tenant IRB to a T5 VRF so the
+      //- subnet is routable cross-DC (not just L2-stretched within
+      //- the fabric). Hidden when no T5 VRFs exist in the topology.
+      label.auto-ip-label(*ngIf='t2TenantVrfOptions.length > 1', for='t2-tenant-vrf') Attach IRB to L3 VRF
+      select#t2-tenant-vrf.auto-ip-input(
+        *ngIf='t2TenantVrfOptions.length > 1',
+        [(ngModel)]='t2TenantAttachToVrfId'
+      )
+        option(*ngFor='let opt of t2TenantVrfOptions', [value]='opt.id') {{ opt.label }}
+      .auto-ip-hint(*ngIf='t2TenantVrfOptions.length > 1') None = pure L2 stretch (IRB sits in inet.0). Pick a VRF to make the subnet routable.
+
       //- Live preview — same auto-derived shape as T5, scaled to T2.
       .t5-tenant-preview
         .t5-tenant-preview-header Will provision
