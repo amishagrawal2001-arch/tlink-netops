@@ -2551,6 +2551,18 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
     lines.push('')
     lines.push('# ── EVPN T5↔T5 VRF definitions (RLI 52387) ─────────────────────────')
 
+    // Junos allows a logical interface to belong to only ONE routing-
+    // instance. lo0.1 gets bound to the FIRST VRF the node is a member
+    // of; subsequent VRFs skip the binding to avoid a commit-time
+    // collision like:
+    //   error: logical interface lo0.1 is already part of routing-
+    //   instance T5-VRF-A
+    // On the iGW this is functionally fine — the iGW re-originates T5
+    // routes via the interconnect{} block rather than sourcing new
+    // ones from lo0.1, so the "iRD advertisement" role only needs one
+    // binding to cover every VRF's control-plane presence.
+    let lo1Bound = false
+
     for (const v of myVrfs) {
         const safeName = sanitizeJunosInstanceName(v.name) || sanitizeJunosInstanceName(v.id)
         lines.push('')
@@ -2594,9 +2606,11 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
 
         // Bind lo0.1 to the VRF when this node has a secondary loopback —
         // matches the sample-config convention where lo0.1 lives inside the
-        // tenant VRF and is advertised via t5-export.
-        if (loopbackIpSecondary) {
+        // tenant VRF and is advertised via t5-export. Only the first VRF
+        // gets the binding (see lo1Bound comment above).
+        if (loopbackIpSecondary && !lo1Bound) {
             lines.push(`set routing-instances ${safeName} interface lo0.1`)
+            lo1Bound = true
         }
 
         // Interconnect stanza — only on iGW members of a multi-domain
