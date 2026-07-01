@@ -519,7 +519,7 @@ export interface VrfDefinition {
      *  whose every member is an iGW). */
     interconnectNodes?: number[]
     /** EVPN domain-id for D_PATH loop prevention (RLI 50205 + RLI 52387),
-     *  e.g. '6500:1:evpn' or '6500:2:evpn-dci'. */
+     *  e.g. '65000:1:evpn' or '65000:2:evpn-dci'. */
     domainId?: string
     /** Optional interconnect stanza — present on iGW-side VRFs that re-originate
      *  T5 routes onto the DCI fabric. When `mapsToVrfId` is set, that's the
@@ -3576,7 +3576,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 70104,
                 routeDistinguisher: '<loopback>:1', // per-node RD substituted at emit time
                 vrfTarget: 'target:1:101',
-                domainId: '6500:1:evpn',
+                domainId: '65000:1:evpn',
                 // All leaves AND all iGWs host the VRF. Only the iGWs
                 // carry the interconnect stanza — that's what
                 // `interconnectNodes` narrows down. The leaves run T5-VRF-A
@@ -3591,7 +3591,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     vrfTarget: 'target:1:80104',
                     // iRD uses lo0.1 (figure 2: spine1=1.1.1.1:2, spine2=1.1.1.4:2 — lo0.1 values)
                     routeDistinguisher: '<loopback1>:2',
-                    domainId: '6500:2:evpn-dci',
+                    domainId: '65000:2:evpn-dci',
                 },
                 description: 'Single tenant DC VRF stitched 1:1 to the interco VRF (vni 80104) at iGWs.',
             },
@@ -3801,7 +3801,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 70104,
                 routeDistinguisher: '<loopback>:1',
                 vrfTarget: 'target:1:101',
-                domainId: '6500:1:evpn',
+                domainId: '65000:1:evpn',
                 memberNodes: [4, 12],
                 vlans: [101],
                 exportPolicy: 't5-export',
@@ -3815,7 +3815,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 70105,
                 routeDistinguisher: '<loopback>:1',
                 vrfTarget: 'target:1:102',
-                domainId: '6500:1:evpn',
+                domainId: '65000:1:evpn',
                 memberNodes: [5, 13],
                 vlans: [102],
                 exportPolicy: 't5-export',
@@ -3829,7 +3829,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 70106,
                 routeDistinguisher: '<loopback>:1',
                 vrfTarget: 'target:1:103',
-                domainId: '6500:1:evpn',
+                domainId: '65000:1:evpn',
                 memberNodes: [6, 14],
                 vlans: [103],
                 exportPolicy: 't5-export',
@@ -3844,7 +3844,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 80104,
                 routeDistinguisher: '<loopback1>:2', // lo0.1-derived; falls back to lo0.0 when no secondary set
                 vrfTarget: 'target:200:1',
-                domainId: '6500:2:evpn-dci',
+                domainId: '65000:2:evpn-dci',
                 memberNodes: [2, 3, 10, 11],
                 description: 'Single interconnect VRF — A/B/C all collapse here. Carries all tenant prefixes across the DCI as one re-originated T5 stream.',
             },
@@ -4078,6 +4078,14 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 // <loopback> = primary lo0.0 — RD on the DC-side per sample.
                 routeDistinguisher: '<loopback>:100',
                 vrfTarget: 'target:100:100',
+                // D-PATH: DC1 tags its locally-originated routes with
+                // 65000:1:evpn; the iGWs re-tag with 65000:2:evpn-dci
+                // on re-origination onto the DCI (see interconnect
+                // below). Without these, `domain-path-id send/receive`
+                // on the OVERLAY / dci-overlay BGP groups has nothing
+                // to compare against and loop prevention silently
+                // degrades.
+                domainId: '65000:1:evpn',
                 memberNodes: [0, 1, 2, 3],
                 interconnectNodes: [0, 1],
                 vlans: [1, 2, 3, 4],         // 4 tenant VLANs (sample: VLAN_1..4 → vni 1..4)
@@ -4086,6 +4094,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     vrfTarget: 'target:200:200',
                     // <loopback1> = secondary lo0.1 (10.255.1.11/.12 in sample config).
                     routeDistinguisher: '<loopback1>:110',
+                    domainId: '65000:2:evpn-dci',
                     mapsToVrfId: 'vrf-100-dc2',
                 },
                 description: 'DC1 tenant VRF. ip-prefix-routes vni 9100. Re-originated by GW11/12 onto interco RT target:200:200 with iRD sourced from lo0.1. Loop prevention: t5-internal-export policy rejects routes tagged with com1 from BGP.',
@@ -4097,6 +4106,12 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 routingVni: 9100,
                 routeDistinguisher: '<loopback>:100',
                 vrfTarget: 'target:300:300',
+                // D-PATH: DC2 tags locally-originated routes with
+                // 65000:3:evpn (distinct from DC1's 65000:1). iGWs
+                // re-tag with the shared 65000:2:evpn-dci community
+                // when re-originating onto the DCI so DC1 can drop
+                // its own routes if they ever loop back.
+                domainId: '65000:3:evpn',
                 memberNodes: [6, 7, 8, 9],
                 interconnectNodes: [6, 7],
                 vlans: [1, 2, 3, 4],
@@ -4104,6 +4119,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 interconnect: {
                     vrfTarget: 'target:200:200',
                     routeDistinguisher: '<loopback1>:210',
+                    domainId: '65000:2:evpn-dci',
                     mapsToVrfId: 'vrf-100-dc1',
                 },
                 description: 'DC2 tenant VRF. Same VRF name as DC1 but DIFFERENT local vrf-target (300:300 vs 100:100) — proper BGP-level isolation. Bound to DC1 only via shared interconnect target:200:200.',
