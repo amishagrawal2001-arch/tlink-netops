@@ -2613,17 +2613,19 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
             lo1Bound = true
         }
 
-        // Interconnect stanza — only on iGW members of a multi-domain
-        // topology. Suppress when the local node has no `dci-overlay`
-        // peers configured: in a single-domain topology the
-        // interconnect{} block is functionally inert (no remote iGW to
-        // send the re-originated routes to), and emitting it leaves
-        // confusing-looking stale config on the device. The
-        // dci-overlay BGP group emit is gated the same way, so the two
-        // stay consistent — both present (multi-domain) or both
-        // absent (single-domain).
-        const hasDciPeer = (ctx.dciOverlayNeighbors?.length ?? 0) > 0
-        const emitInterco = hasDciPeer && isIgwMember
+        // Interconnect stanza emits whenever the node is in
+        // `interconnectNodes` — the operator's explicit declaration that
+        // this VRF is a re-origination point. The previous
+        // \`hasDciPeer\` gate was too defensive: templates declare
+        // \`vrf.interconnect\` + \`interconnectNodes\` up front, but the
+        // \`dciOverlayNeighbors\` derivation may not populate until the
+        // regen runs against the current topology state. Suppressing
+        // the block until DCI peers are populated broke every
+        // template-driven T5 stitching config on load. Rely on
+        // isIgwMember alone; leaves and non-iGW nodes still get
+        // nothing because \`hasInterco && interconnectNodes.includes(me)\`
+        // is false for them.
+        const emitInterco = isIgwMember
         if (emitInterco && v.interconnect) {
             const ic = v.interconnect
             if (ic.routeDistinguisher) {
@@ -2728,14 +2730,22 @@ function emitJunosPolicies (ctx: VendorConfigContext): string[] {
     lines.push('')
     lines.push('# ── EVPN policy-options (referenced by T5 VRFs) ─────────────────────')
 
-    // Emit community declarations first. Members value is a placeholder —
-    // operators typically declare these elsewhere (e.g. ['100:101']); we emit
-    // a comment so the operator knows to fill in.
+    // Emit community declarations first. Junos requires the community
+    // to be defined BEFORE it can be referenced by a policy statement;
+    // without a `set policy-options community <name> members …` line
+    // the `then community add <name>` clauses in t5-export would fail
+    // at commit with "community 'X' is not defined". Emit a
+    // deterministic default (100:<seq>) so the config commits as-is;
+    // operators can override the members value in a Day-0 staging
+    // block or hand-edit before push.
     if (communities.size > 0) {
         lines.push('')
-        lines.push('# Community members (operator must set the actual values)')
+        lines.push('# Community declarations — required for `then community add` to commit.')
+        lines.push('# Default members value is auto-assigned; override per your numbering plan.')
+        let seq = 1
         for (const c of communities) {
-            lines.push(`# set policy-options community ${c} members <community-value>  # e.g. 100:101`)
+            lines.push(`set policy-options community ${c} members 100:${100 + seq}`)
+            seq++
         }
     }
 

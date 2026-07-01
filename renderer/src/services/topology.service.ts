@@ -2540,12 +2540,33 @@ export class TopologyService {
         // so the OVERLAY iBGP group still gets a populated neighbor list.
         const allRoutingLoopbacksAll: LoopWithAs[] = []
         const nonRoutingTypes = new Set(['server', 'pc', 'host'])
-        for (const node of topo.nodes) {
+        // Precompute: which node indices are iGWs (in any VRF's
+        // interconnectNodes). Templates that use border-leaf as their
+        // iGW role (e.g. sample-deployment) still need those nodes
+        // treated as spine/RRs for the intra-DC OVERLAY iBGP — otherwise
+        // leaves get \`overlayNeighbors = []\` because no node has
+        // spine/super-spine role.
+        const iGwIndices = new Set<number>()
+        const vrfsForIgw = (topo as any).vrfs as any[] | undefined
+        if (vrfsForIgw?.length) {
+            for (const v of vrfsForIgw) {
+                for (const idx of (v.interconnectNodes ?? [])) {
+                    iGwIndices.add(idx)
+                }
+            }
+        }
+        for (const [i, node] of topo.nodes.entries()) {
             const loopIp = node.loopbackIp?.split('/')[0]
             if (!loopIp || node.asn == null) { continue }
             const overlayAs = node.overlayAsn ?? node.asn
             const r = inferRole(node)
             if (r === 'spine' || r === 'super-spine') {
+                spineLoopbacksAll.push({ ip: loopIp, overlayAs })
+            } else if (iGwIndices.has(i)) {
+                // Border-leaf-as-iGW / any iGW: acts as RR for the DC's
+                // leaves. Promote to the spine list so leaves peer with
+                // it; skip the leaf list to avoid a spurious self-peer
+                // when another iGW looks for leaf neighbors.
                 spineLoopbacksAll.push({ ip: loopIp, overlayAs })
             } else if (r === 'leaf' || r === 'border-leaf' || r === 'tor') {
                 leafLoopbacksAll.push({ ip: loopIp, overlayAs })
@@ -2765,6 +2786,18 @@ export class TopologyService {
                         return isLeafRole
                             ? leafLoopbacksAll.filter(e => e.ip !== loopIp && sameAs(e)).map(e => e.ip)
                             : []
+                    }
+                    // Border-leaf-as-iGW acts as an RR: peer with leaves
+                    // in its DC (plus other iGWs for RR-mesh redundancy),
+                    // NOT with the spineLoopbacksAll list (which is where
+                    // it lives). \`isLeafRole\` alone would push it into
+                    // the leaf branch → peer with spines → self-peer.
+                    if (iGwIndices.has(nodeIdx)) {
+                        const peers = leafLoopbacksAll
+                            .concat(spineLoopbacksAll.filter(e => e.ip !== loopIp))
+                            .filter(sameAs)
+                            .map(e => e.ip)
+                        return peers
                     }
                     return isLeafRole
                         ? spineLoopbacksAll.filter(sameAs).map(e => e.ip)
@@ -3095,6 +3128,24 @@ export class TopologyService {
             if (!v.domainId || myDomainIds.has(v.domainId)) { continue }
             for (const idx of (v.interconnectNodes ?? [])) {
                 if (idx !== nodeIdx) { remoteIgwIndices.add(idx) }
+            }
+        }
+
+        // Fallback: derive cross-domain peers via `interconnect.mapsToVrfId`
+        // for templates that don't declare `domainId` per-VRF (e.g. the
+        // sample-deployment template uses mapsToVrfId chains instead).
+        // For every VRF I'm an iGW of, if it links to another VRF via
+        // mapsToVrfId, the linked VRF's iGWs are the DCI counterparts.
+        if (!remoteIgwIndices.size) {
+            for (const v of vrfs) {
+                if (!v.interconnectNodes?.includes(nodeIdx)) { continue }
+                const targetId = v.interconnect?.mapsToVrfId
+                if (!targetId) { continue }
+                const target = vrfs.find(x => x.id === targetId)
+                if (!target) { continue }
+                for (const idx of (target.interconnectNodes ?? [])) {
+                    if (idx !== nodeIdx) { remoteIgwIndices.add(idx) }
+                }
             }
         }
 
