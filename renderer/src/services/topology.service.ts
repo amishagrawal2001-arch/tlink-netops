@@ -2682,6 +2682,26 @@ export class TopologyService {
             // host the gateways — no per-port binding to anchor on.
             const isAccessHostingNode = !isSpineRole
             let nodeVlans = nodeVlansRaw
+            // Compute the set of VLANs this node is a member of via a
+            // VrfDefinition. These are "tenant-declared" VLANs — the
+            // operator explicitly bound them to the node via a VRF, so
+            // they should survive the port-usage filter even before a
+            // port trunks them. Without this, an addT5Tenant / template-
+            // declared tenant with no port assignment yet gets dropped
+            // from ctx.vlans → no IRB declaration, no MAC-VRF vlan
+            // entry, and Tenant-X's \`interface irb.<N>\` binding
+            // silently fails to emit.
+            const vrfDeclaredVlans = new Set<number>()
+            const topoVrfs = (topo as any).vrfs as any[] | undefined
+            if (topoVrfs?.length) {
+                for (const v of topoVrfs) {
+                    if (!v.memberNodes?.includes(nodeIdx)) { continue }
+                    for (const vlanId of (v.vlans ?? [])) {
+                        vrfDeclaredVlans.add(vlanId)
+                    }
+                }
+            }
+
             if (isAccessHostingNode && nodeVlansRaw.length && n.ports?.length) {
                 const usedVlanIds = new Set<number>()
                 for (const port of n.ports) {
@@ -2706,7 +2726,10 @@ export class TopologyService {
                     }
                 }
                 if (usedVlanIds.size > 0) {
-                    nodeVlans = nodeVlansRaw.filter(v => usedVlanIds.has(v.id))
+                    // Union with vrfDeclaredVlans so template-declared
+                    // tenants survive even before their VLAN gets added
+                    // to a port trunk.
+                    nodeVlans = nodeVlansRaw.filter(v => usedVlanIds.has(v.id) || vrfDeclaredVlans.has(v.id))
                 }
                 // If no port uses any VLAN (no access/trunk bindings yet),
                 // fall through with the raw list — the node may still be in
@@ -2805,10 +2828,17 @@ export class TopologyService {
                 })(),
                 // Spines are EVPN RRs — no VTEP/VNI; only leafs get VNI mappings
                 // ERB: spines are pure RRs (no VNI, no VTEP); CRB: spines are centralized gateways (need VNI + VTEP)
+                // vlanId >= 100 filter avoids emitting IRBs for infra
+                // VLANs (MGMT, native, underlay-P2P), BUT low-numbered
+                // tenant VLANs declared via a VrfDefinition are exempt —
+                // the customer sample-deployment template uses VLAN 1-4
+                // as tenants (matching their sample doc verbatim), and
+                // filtering them here silently dropped every IRB
+                // declaration + MAC-VRF vlan entry on the leaves.
                 vniMappings: (isSpineRole && !isCrb)
                     ? []
                     : (nodeVlans)
-                        .filter(v => v.id >= 100 && v.id < 4000)
+                        .filter(v => (v.id >= 100 || vrfDeclaredVlans.has(v.id)) && v.id < 4000)
                         .map(v => ({ vlanId: v.id, vni: vniBase + v.id, vlanName: v.name })),
                 vtepSourceIp: (isSpineRole && !isCrb) ? undefined : (loopIp || undefined),
                 nodeRole: nodeRole as any,
