@@ -2948,8 +2948,22 @@ export class TopologyService {
             exportPolicy: ref.exportPolicy,
             interconnect: ref.interconnect ? {
                 routingVni: params.routingVni + 10000,
-                vrfTarget: params.vrfTargetInterco
-                    ?? `target:${params.vlanId * 111}:${params.vlanId * 111}`,
+                // Default interco RT derives the AS-side from the reference
+                // VRF's interconnect vrf-target and differentiates by VLAN:
+                //   ref.interconnect.vrfTarget = 'target:200:200'
+                //   new tenant (VLAN 105)      → 'target:200:105'
+                // Matches the sample-doc convention where the AS-side stays
+                // constant across tenants (shared DCI backbone) and the
+                // second field encodes tenant identity. The old default
+                // (\`target:vlanId*111:vlanId*111\`) had no meaningful
+                // convention behind the multiplier and produced values
+                // like target:11655:11655 for VLAN 105.
+                vrfTarget: params.vrfTargetInterco ?? (() => {
+                    const refIc = ref.interconnect?.vrfTarget ?? 'target:200:200'
+                    const match = refIc.match(/^target:(\d+):\d+$/)
+                    const asSide = match ? match[1] : '200'
+                    return `target:${asSide}:${params.vlanId}`
+                })(),
                 routeDistinguisher: `<loopback1>:${refIdx * 2 + 2}`,
                 domainId: ref.interconnect.domainId,
             } : undefined,
