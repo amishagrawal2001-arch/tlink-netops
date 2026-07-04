@@ -103,6 +103,13 @@ export interface VendorConfigContext {
     model: string
     switchFamily: SwitchFamily | ''
     vlans: VlanDefinition[]
+    /** Node's ports — needed by the MAC-VRF emit path so host-facing
+     *  ethernet-switching ports can be bound INTO the MAC-VRF
+     *  routing-instance (`set routing-instances <mac-vrf> interface
+     *  <port>.0`). Without this binding the MAC-VRF has vlan/vni
+     *  mappings but no port feeds MACs into it → EVPN Type-2 signaling
+     *  doesn't fire and L2 stretch silently doesn't flow. */
+    ports?: NodePort[]
 
     // BGP underlay context
     asn?: number
@@ -810,6 +817,46 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     for (const m of sharedMappings) {
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
+                    }
+
+                    // Bind each host-facing ethernet-switching port INTO the
+                    // MAC-VRF instance. Junos requires this or the port
+                    // sits in the global switch-options context and never
+                    // feeds MACs into the MAC-VRF's EVPN Type-2 signaling.
+                    // A port qualifies if its vlanMode is access/trunk AND
+                    // at least one of the VLANs it carries is in this
+                    // MAC-VRF's sharedMappings — i.e. it's actually
+                    // participating in the tenant plane.
+                    if (ctx.ports?.length) {
+                        const macVrfVlans = new Set(sharedMappings.map(m => m.vlanId))
+                        const boundPorts: string[] = []
+                        for (const port of ctx.ports) {
+                            const ifName = port.label.trim()
+                            if (!ifName) { continue }
+                            if (port.vlanMode === 'access' && port.vlan != null && macVrfVlans.has(port.vlan)) {
+                                boundPorts.push(ifName)
+                            } else if (port.vlanMode === 'trunk') {
+                                const allowed = port.trunkAllowedVlans?.trim().toLowerCase()
+                                let carries = false
+                                if (allowed === 'all') {
+                                    // Trunk-all carries every fabric VLAN including tenants.
+                                    carries = macVrfVlans.size > 0
+                                } else if (allowed) {
+                                    try {
+                                        for (const id of parseVlanList(allowed)) {
+                                            if (macVrfVlans.has(id)) { carries = true; break }
+                                        }
+                                    } catch { /* malformed list — skip */ }
+                                }
+                                if (port.trunkNativeVlan != null && macVrfVlans.has(port.trunkNativeVlan)) {
+                                    carries = true
+                                }
+                                if (carries) { boundPorts.push(ifName) }
+                            }
+                        }
+                        for (const ifName of boundPorts) {
+                            lines.push(`set routing-instances ${vrfName} interface ${ifName}.0`)
+                        }
                     }
 
                     // IRB for shared vlan-aware MAC-VRF — only tenant VLANs.

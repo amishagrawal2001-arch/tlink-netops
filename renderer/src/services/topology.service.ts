@@ -2748,6 +2748,10 @@ export class TopologyService {
                 model: n.model ?? '',
                 switchFamily: (n.switchFamily ?? '') as SwitchFamily | '',
                 vlans: nodeVlans,
+                // Pass n.ports through so the MAC-VRF emit can bind
+                // host-facing ethernet-switching ports INTO the MAC-VRF
+                // routing-instance.
+                ports: n.ports,
 
                 // BGP underlay context
                 asn: n.asn,
@@ -3082,7 +3086,31 @@ export class TopologyService {
         const updatedNodes = topo.nodes.map((n, idx) => {
             if (!leafIndices.includes(idx)) { return n }
             const existingVlans = n.vlans ?? []
-            return { ...n, vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }] }
+            // Extend any existing trunk-allowed lists on this leaf's ports
+            // so the new tenant VLAN actually reaches host-facing ports.
+            // Skip access ports (each carries one VLAN and shouldn't be
+            // repurposed) and skip routed ports (any port with an IP).
+            // \`all\` trunks already carry the new VLAN — no edit needed.
+            const updatedPorts = (n.ports ?? []).map(p => {
+                if (p.vlanMode !== 'trunk') { return p }
+                if (p.ipAddress?.trim() || p.ipv6Address?.trim()) { return p }
+                const allowed = (p.trunkAllowedVlans ?? '').trim()
+                if (!allowed || allowed.toLowerCase() === 'all') { return p }
+                // Parse the existing list; skip if the VLAN is already there
+                // (idempotent). Preserve the operator's exact format when
+                // appending — just add \`,<vlanId>\` at the tail.
+                try {
+                    for (const id of parseVlanList(allowed)) {
+                        if (id === params.vlanId) { return p }
+                    }
+                } catch { /* malformed list — leave alone */ }
+                return { ...p, trunkAllowedVlans: `${allowed},${params.vlanId}` }
+            })
+            return {
+                ...n,
+                vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }],
+                ports: updatedPorts,
+            }
         })
 
         const patch: Partial<Topology> = { nodes: updatedNodes }
