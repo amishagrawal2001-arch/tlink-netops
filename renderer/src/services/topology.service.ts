@@ -2980,6 +2980,11 @@ export class TopologyService {
             interconnectNodes: ref.interconnectNodes ? [...ref.interconnectNodes] : undefined,
             vlans: [params.vlanId],
             exportPolicy: ref.exportPolicy,
+            // Inherit the reference VRF's importPolicy (t5-import in
+            // sample-deployment) so the loop-prevention pair stays
+            // matched on the new tenant — same as we already do for
+            // exportPolicy above.
+            importPolicy: (ref as any).importPolicy,
             interconnect: ref.interconnect ? {
                 routingVni: params.routingVni + 10000,
                 // Default interco RT derives the AS-side from the reference
@@ -3004,13 +3009,80 @@ export class TopologyService {
             description: `${params.tenantName} — auto-added tenant (VNI ${params.routingVni}, VLAN ${params.vlanId}).`,
         }
 
+        // Cross-domain mirror: if the reference VRF is linked to a
+        // paired-domain VRF via \`interconnect.mapsToVrfId\`, this is a
+        // multi-domain T5 stitching topology and the tenant needs a
+        // symmetric entry in the paired VRF too. Otherwise DC2 would
+        // never advertise the tenant subnet and cross-DC reachability
+        // silently doesn't work. Uses the paired VRF as its own
+        // reference so the mirror inherits DC2's per-domain
+        // conventions (its own vrfTarget AS-side, domainId,
+        // interconnect fields), then links the two new tenants
+        // together via mapsToVrfId.
+        const newVrfs: any[] = [newVrf]
+        const pairedRefId = ref.interconnect?.mapsToVrfId
+        const pairedRef = pairedRefId ? vrfs.find(v => v.id === pairedRefId) : undefined
+        if (pairedRef) {
+            const mirrorId = `${id}-mirror`
+            const mirrorIdx = vrfs.length + 1
+            const mirrorRefIc = pairedRef.interconnect?.vrfTarget ?? 'target:200:200'
+            const mirrorMatch = mirrorRefIc.match(/^target:(\d+):\d+$/)
+            const mirrorAsSide = mirrorMatch ? mirrorMatch[1] : '200'
+            const mirror: any = {
+                id: mirrorId,
+                name: params.tenantName,
+                instanceType: 'vrf',
+                routingVni: params.routingVni,
+                routeDistinguisher: `<loopback>:${mirrorIdx * 2 + 1}`,
+                // Mirror's DC-side vrfTarget derives from paired ref's AS
+                // (e.g. DC2's target:300:X uses AS=300, distinct from
+                // DC1's AS=100). Ensures the two domains stay isolated
+                // at the BGP RT level.
+                vrfTarget: (() => {
+                    const pairedTgt = pairedRef.vrfTarget ?? 'target:200:200'
+                    const m = pairedTgt.match(/^target:(\d+):\d+$/)
+                    const asS = m ? m[1] : '200'
+                    return `target:${asS}:${200000 + params.vlanId}`
+                })(),
+                domainId: pairedRef.domainId,
+                memberNodes: [...pairedRef.memberNodes],
+                interconnectNodes: pairedRef.interconnectNodes ? [...pairedRef.interconnectNodes] : undefined,
+                vlans: [params.vlanId],
+                exportPolicy: pairedRef.exportPolicy,
+                importPolicy: (pairedRef as any).importPolicy,
+                interconnect: pairedRef.interconnect ? {
+                    routingVni: params.routingVni + 10000,
+                    // Both sides of a stitching pair share the SAME
+                    // interco RT (that's what makes them peer via BGP
+                    // on the DCI). Use the same computed value the
+                    // primary side used above.
+                    vrfTarget: `target:${mirrorAsSide}:${params.vlanId}`,
+                    routeDistinguisher: `<loopback1>:${mirrorIdx * 2 + 2}`,
+                    domainId: pairedRef.interconnect.domainId,
+                    mapsToVrfId: id, // link back to the primary tenant
+                } : undefined,
+                description: `${params.tenantName} — auto-added tenant mirror (paired with ${id}).`,
+            }
+            // Link the primary tenant to the mirror as well so both
+            // sides know about the pairing.
+            newVrf.interconnect = { ...newVrf.interconnect, mapsToVrfId: mirrorId }
+            newVrfs.push(mirror)
+        }
+
         // Add the tenant VLAN to every leaf node that already hosts other tenants.
         // We identify "tenant-carrying" leaves as memberNodes minus the iGW
-        // (interconnect) nodes — leaves are the difference.
-        const igwSet = new Set(newVrf.interconnectNodes ?? [])
-        const leafIndices = (newVrf.memberNodes as number[]).filter(i => !igwSet.has(i))
+        // (interconnect) nodes — leaves are the difference. Union across
+        // BOTH new VRFs so a cross-domain mirror updates leaves in each
+        // domain in one shot.
+        const leafIndexSet = new Set<number>()
+        for (const v of newVrfs) {
+            const igwSet = new Set(v.interconnectNodes ?? [])
+            for (const i of (v.memberNodes as number[])) {
+                if (!igwSet.has(i)) { leafIndexSet.add(i) }
+            }
+        }
         const updatedNodes = topo.nodes.map((n, idx) => {
-            if (!leafIndices.includes(idx)) { return n }
+            if (!leafIndexSet.has(idx)) { return n }
             const existingVlans = n.vlans ?? []
             if (existingVlans.some(v => v.id === params.vlanId)) { return n }
             return { ...n, vlans: [...existingVlans, { id: params.vlanId, name: params.tenantName }] }
@@ -3018,7 +3090,7 @@ export class TopologyService {
 
         this._patch({
             nodes: updatedNodes,
-            ...({ vrfs: [...vrfs, newVrf] } as any),
+            ...({ vrfs: [...vrfs, ...newVrfs] } as any),
         })
         this._regenerateConfigs(true)
         return true

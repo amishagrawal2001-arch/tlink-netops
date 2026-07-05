@@ -543,6 +543,13 @@ export interface VrfDefinition {
      *  name (Cisco/Arista). Emitter just plumbs the reference; the policy
      *  itself is declared outside the VRF (in policy-options / route-map). */
     exportPolicy?: string
+    /** Optional EVPN ip-prefix-routes IMPORT policy name — the counterpart
+     *  of exportPolicy. In T5 stitching this is what rejects routes that
+     *  loop back through the DCI carrying the local community (e.g.
+     *  \`from community com1 then reject\`). Without it, a route can be
+     *  re-imported after crossing the DCI and take a longer AS-path
+     *  through remote DCs instead of the direct intra-DC path. */
+    importPolicy?: string
     /** Free-form description (subnet list, tenant role, fabric position). */
     description?: string
 }
@@ -4090,6 +4097,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 interconnectNodes: [0, 1],
                 vlans: [1, 2, 3, 4],         // 4 tenant VLANs (sample: VLAN_1..4 → vni 1..4)
                 exportPolicy: 't5-export',
+                importPolicy: 't5-import',
                 interconnect: {
                     vrfTarget: 'target:200:200',
                     // <loopback1> = secondary lo0.1 (10.255.1.11/.12 in sample config).
@@ -4116,6 +4124,7 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                 interconnectNodes: [6, 7],
                 vlans: [1, 2, 3, 4],
                 exportPolicy: 't5-export',
+                importPolicy: 't5-import',
                 interconnect: {
                     vrfTarget: 'target:200:200',
                     routeDistinguisher: '<loopback1>:210',
@@ -4152,6 +4161,27 @@ export const TOPOLOGY_TEMPLATES: TopologyTemplate[] = [
                     {
                         name: '4',
                         then: { action: 'reject' },
+                    },
+                ],
+            },
+            // The matching-half of t5-export's com1 tagging. When a route
+            // leaves this DC via t5-export term 2 it picks up com1. If it
+            // later comes BACK on the same iGW (via the DCI + remote-DC
+            // fabric), this import policy rejects it — otherwise the
+            // route could be re-imported with a longer AS-path and take
+            // the wrong forwarding path. Sample doc's counterpart to
+            // t5-export term 2.
+            {
+                name: 't5-import',
+                terms: [
+                    {
+                        name: '1',
+                        from: { protocol: 'bgp', community: 'com1' },
+                        then: { action: 'reject' },
+                    },
+                    {
+                        name: '2',
+                        then: { action: 'accept' },
                     },
                 ],
             },

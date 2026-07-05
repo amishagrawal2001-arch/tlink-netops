@@ -2652,6 +2652,16 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         if (v.exportPolicy && (!hasInterco || isIgwMember)) {
             lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes export ${v.exportPolicy}`)
         }
+        // Import policy: same iGW-only gating as export. This is the
+        // matching half of the loop-prevention pair — routes coming BACK
+        // in on the iGW (having crossed the DCI or been reflected) get
+        // rejected if they carry the local domain's community, so a
+        // route can't take a longer path through the remote DC and be
+        // re-imported. Missing this term-2 in the sample-doc setup
+        // exposed operators to subtle "route re-import" incidents.
+        if (v.importPolicy && (!hasInterco || isIgwMember)) {
+            lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes import ${v.importPolicy}`)
+        }
 
         // Bind per-VLAN IRBs into the VRF (symmetric IRB pattern). Only emit
         // for VLANs the current node actually hosts — leaves carry the IRBs
@@ -2771,6 +2781,7 @@ function emitJunosPolicies (ctx: VendorConfigContext): string[] {
     const referencedNames = new Set<string>()
     for (const v of myVrfs) {
         if (v.exportPolicy) { referencedNames.add(v.exportPolicy) }
+        if (v.importPolicy) { referencedNames.add(v.importPolicy) }
     }
     if (!referencedNames.size) { return lines }
 
