@@ -763,6 +763,12 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     lines.push(`set routing-instances ${vrfName} vrf-target auto`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                     lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
+                    // Carry the tenant name through as a description so
+                    // \`show routing-instances ${vrfName} vlans v${m.vlanId}\`
+                    // shows the human-readable tenant label, not just v<id>.
+                    if (m.vlanName?.trim()) {
+                        lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} description "${m.vlanName.trim()}"`)
+                    }
                     // Tenant IRB: bind the anycast gateway directly into this
                     // MAC-VRF's vlan. Infra VLANs (id < 100 or >= 900) skip the
                     // IRB so we don't emit malformed IPv4 octets or stick the
@@ -817,6 +823,14 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     for (const m of sharedMappings) {
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vlan-id ${m.vlanId}`)
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} vxlan vni ${m.vni}`)
+                        // Carry the tenant name through as a per-VLAN
+                        // description — visible via \`show routing-instances
+                        // <mac-vrf> vlans v<id>\` and helpful when eyeballing
+                        // which VLANs belong to which tenant on a fabric
+                        // that shares one vlan-aware MAC-VRF across many.
+                        if (m.vlanName?.trim()) {
+                            lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} description "${m.vlanName.trim()}"`)
+                        }
                     }
 
                     // Bind each host-facing ethernet-switching port INTO the
