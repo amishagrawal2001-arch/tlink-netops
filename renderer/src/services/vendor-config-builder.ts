@@ -841,7 +841,8 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                         // which VLANs belong to which tenant on a fabric
                         // that shares one vlan-aware MAC-VRF across many.
                         if (m.vlanName?.trim()) {
-                            lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} description "${m.vlanName.trim()}"`)
+                            const safeVlanDesc = m.vlanName.trim().replace(/"/g, '\\"')
+                            lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} description "${safeVlanDesc}"`)
                         }
                         // IGMP snooping per tenant VLAN — prunes multicast
                         // groups so BUM traffic doesn't flood every host on
@@ -2742,19 +2743,16 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
             lo1Bound = true
         }
 
-        // Interconnect stanza emits whenever the node is in
-        // `interconnectNodes` — the operator's explicit declaration that
-        // this VRF is a re-origination point. The previous
-        // \`hasDciPeer\` gate was too defensive: templates declare
-        // \`vrf.interconnect\` + \`interconnectNodes\` up front, but the
-        // \`dciOverlayNeighbors\` derivation may not populate until the
-        // regen runs against the current topology state. Suppressing
-        // the block until DCI peers are populated broke every
-        // template-driven T5 stitching config on load. Rely on
-        // isIgwMember alone; leaves and non-iGW nodes still get
-        // nothing because \`hasInterco && interconnectNodes.includes(me)\`
-        // is false for them.
-        const emitInterco = isIgwMember
+        // Interconnect stanza — only on iGW members that ALSO have
+        // \`dciOverlayNeighbors\` populated. The neighbor list is derived
+        // from either \`VrfDefinition.domainId\` chains OR (fallback)
+        // \`interconnect.mapsToVrfId\`, so multi-domain templates get it
+        // for free; single-domain templates with an inert
+        // \`interconnect{}\` block (mini-style) stay suppressed.
+        // Restoring the guard fixes the regression where mini templates
+        // re-emitted stale interconnect config.
+        const hasDciPeer = (ctx.dciOverlayNeighbors?.length ?? 0) > 0
+        const emitInterco = isIgwMember && hasDciPeer
         if (emitInterco && v.interconnect) {
             const ic = v.interconnect
             if (ic.routeDistinguisher) {
