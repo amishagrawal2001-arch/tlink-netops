@@ -6215,7 +6215,15 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const tenantCount = vrfs?.length ?? 0
         this.t2TenantName = `Tenant-L2-${String.fromCharCode(65 + tenantCount)}`
         this.t2TenantVlanId = nextVlan
-        this.t2TenantAttachToVrfId = ''   // default to pure L2 stretch
+        // Default the "Attach IRB to L3 VRF" dropdown to the FIRST T5 VRF
+        // when any exist — the modern ERB / EVPN-VXLAN shape where every
+        // tenant IRB lives in an L3 VRF (isolated from underlay inet.0,
+        // routable cross-DC via T5). Falls back to '' (pure L2 stretch)
+        // when no VRFs are declared. Operators who explicitly want an
+        // unrouted L2 broadcast domain can still pick "None" from the
+        // dropdown.
+        const firstVrf = vrfs?.[0]?.id
+        this.t2TenantAttachToVrfId = firstVrf ?? ''
         this.t2TenantError = ''
         this.showT2TenantDialog = true
         this.cdr.markForCheck()

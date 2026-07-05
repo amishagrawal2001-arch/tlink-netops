@@ -146,6 +146,16 @@ export interface VendorConfigContext {
     macVrfServiceType?: 'vlan-aware' | 'vlan-based' | 'vlan-bundle'
     irbMode?: 'symmetric' | 'asymmetric'  // symmetric = L3 VNI + Type-5; asymmetric = all VLANs everywhere
     oismEnabled?: boolean                // OISM: IGMP snooping, SMET, assisted replication
+    /** Emit \`set routing-instances <mac-vrf> protocols igmp-snooping vlan v<N>\`
+     *  for every tenant VLAN. Prunes multicast so BUM traffic doesn't
+     *  flood every host. Default true; set false to opt out for pure L2
+     *  broadcast domains. */
+    igmpSnoopingEnabled?: boolean
+    /** DHCP relay server IPs. When non-empty, emit forwarding-options
+     *  dhcp-relay pointing every tenant IRB at these servers. Common
+     *  requirement for real deployments where hosts DHCP against a
+     *  centralized server rather than each subnet having its own. */
+    dhcpRelayServers?: string[]
     telemetryEnabled?: boolean           // gRPC/gNMI telemetry streaming
     telemetryConfig?: { collectorIp: string; collectorPort: number; encoding: string; tls: boolean; sampleInterval: number; sensorPaths: string[] }
 
@@ -775,7 +785,9 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                     // underlay/native VLAN behind an inter-VLAN VRF.
                     if (ctx.irbEnabled && m.vlanId >= 100 && m.vlanId < 900) {
                         const gwIp = `${gwBase}.${m.vlanId}.254/24`
-                        lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp}`)
+                        // `primary preferred` for the anycast gateway — same
+                        // rationale as the vlan-aware IRBs above.
+                        lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp} primary preferred`)
                         lines.push(`set interfaces irb unit ${m.vlanId} mac 00:00:5e:00:53:aa`)
                         lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} l3-interface irb.${m.vlanId}`)
                         vlanBasedIrbs.push({ vlanId: m.vlanId, vni: m.vni })
@@ -830,6 +842,15 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                         // that shares one vlan-aware MAC-VRF across many.
                         if (m.vlanName?.trim()) {
                             lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} description "${m.vlanName.trim()}"`)
+                        }
+                        // IGMP snooping per tenant VLAN — prunes multicast
+                        // groups so BUM traffic doesn't flood every host on
+                        // the VLAN. Only tenant VLANs (id >= 100) get this;
+                        // infra VLANs typically don't carry multicast.
+                        // Gated on the topology-level flag so operators can
+                        // opt out for pure L2 broadcast domains.
+                        if (ctx.igmpSnoopingEnabled !== false && m.vlanId >= 100) {
+                            lines.push(`set routing-instances ${vrfName} protocols igmp-snooping vlan v${m.vlanId}`)
                         }
                     }
 
@@ -887,9 +908,30 @@ function emitEvpnOverlay (vendorKey: string, ctx: VendorConfigContext): string[]
                         lines.push('# IRB interfaces — distributed anycast gateway (vlan-aware MAC-VRF)')
                         for (const m of irbMappings) {
                             const gwIp = `${gwBase}.${m.vlanId}.254/24`
-                            lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp}`)
+                            // `primary preferred` — same reasoning as lo0.0:
+                            // pin the anycast gateway as the unit's primary
+                            // so a merge-push onto a device with a stale
+                            // per-leaf address doesn't leave the old one
+                            // active and break tenant forwarding.
+                            lines.push(`set interfaces irb unit ${m.vlanId} family inet address ${gwIp} primary preferred`)
                             lines.push(`set interfaces irb unit ${m.vlanId} mac 00:00:5e:00:53:aa`)
                             lines.push(`set routing-instances ${vrfName} vlans v${m.vlanId} l3-interface irb.${m.vlanId}`)
+                        }
+                        // DHCP relay pointing every tenant IRB at the
+                        // topology's central DHCP servers. Emit only when
+                        // servers are configured — most templates don't set
+                        // this so the block stays a no-op by default.
+                        if (ctx.dhcpRelayServers?.length) {
+                            lines.push('')
+                            lines.push('# DHCP relay — centralized DHCP for tenant subnets')
+                            lines.push('set forwarding-options dhcp-relay server-group tenants')
+                            for (const srv of ctx.dhcpRelayServers) {
+                                lines.push(`set forwarding-options dhcp-relay server-group tenants ${srv}`)
+                            }
+                            lines.push('set forwarding-options dhcp-relay group tenants active-server-group tenants')
+                            for (const m of irbMappings) {
+                                lines.push(`set forwarding-options dhcp-relay group tenants interface irb.${m.vlanId}`)
+                            }
                         }
                         // Type-5 VRF for inter-VLAN routing — auto-generated.
                         // Suppressed when the template defines explicit VRFs
@@ -2629,9 +2671,25 @@ function emitJunosT5Vrfs (ctx: VendorConfigContext): string[] {
         lines.push('')
         lines.push(`# VRF ${v.name}${v.description ? ' — ' + v.description : ''}`)
         lines.push(`set routing-instances ${safeName} instance-type ${v.instanceType}`)
+        // Per-VRF router-id — pins the RIB / control-plane identifier
+        // inside the instance so BGP peers see a consistent id and
+        // \`show routing-instances <vrf> routing-options router-id\`
+        // reports a real value (else Junos falls back to the primary
+        // routing-options id, which can be ambiguous when multiple
+        // VRFs share the same physical node).
+        const primaryLoopIp = loopbackIp?.split('/')[0]
+        if (primaryLoopIp) {
+            lines.push(`set routing-instances ${safeName} routing-options router-id ${primaryLoopIp}`)
+        }
         lines.push(`set routing-instances ${safeName} routing-options multipath`)
         lines.push(`set routing-instances ${safeName} route-distinguisher ${expandRdPlaceholders(v.routeDistinguisher, loopbackIp, loopbackIpSecondary)}`)
         lines.push(`set routing-instances ${safeName} vrf-target ${v.vrfTarget}`)
+        // Per-VRF description — mirrors the tenant-name-as-VLAN-description
+        // pattern on MAC-VRFs, visible via \`show routing-instances <vrf>\`.
+        if (v.description?.trim()) {
+            const safeDesc = v.description.trim().replace(/"/g, '\\"')
+            lines.push(`set routing-instances ${safeName} description "${safeDesc}"`)
+        }
 
         // ip-prefix-routes: T5 NLRI advertisement
         lines.push(`set routing-instances ${safeName} protocols evpn ip-prefix-routes advertise direct-nexthop`)

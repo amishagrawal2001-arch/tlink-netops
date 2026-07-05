@@ -2863,6 +2863,8 @@ export class TopologyService {
                 oismEnabled: topo.oismEnabled === true,
                 macVrfEnabled: topo.macVrfEnabled === true,
                 macVrfServiceType: topo.macVrfServiceType,
+                igmpSnoopingEnabled: (topo as any).igmpSnoopingEnabled,
+                dhcpRelayServers: (topo as any).dhcpRelayServers,
                 telemetryEnabled: n.telemetryEnabled ?? topo.telemetryEnabled === true,
                 telemetryConfig: topo.telemetryConfig,
 
