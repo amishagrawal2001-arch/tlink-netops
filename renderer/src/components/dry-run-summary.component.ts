@@ -6,6 +6,7 @@ import { TopologyNode } from '../api/interfaces'
 import { TopologyService } from '../services/topology.service'
 import { diffLines, diffStats, foldUnchanged, DiffHunk } from '../services/config-diff'
 import { getVendorCommands } from '../services/vendor-command-map'
+import { nodeCreds } from '../services/credential-store'
 
 interface DryRunRow {
     node: TopologyNode
@@ -128,7 +129,7 @@ export class DryRunSummaryComponent implements OnInit {
             const host = (n.mgmtIp ?? '').split('/')[0]
             if (!host) { return false }
             // Need creds — direct on node OR mapped (creds resolved at push time)
-            if (!n.sshUsername || !n.sshPassword) { return false }
+            if (!nodeCreds(n).username || !nodeCreds(n).password) { return false }
             return true
         })
         this.rows = candidates.map(n => ({
@@ -164,8 +165,8 @@ export class DryRunSummaryComponent implements OnInit {
             const result = await api.sshRunCommand({
                 host,
                 port: row.node.sshPort ?? 22,
-                username: row.node.sshUsername,
-                password: row.node.sshPassword,
+                username: nodeCreds(row.node).username,
+                password: nodeCreds(row.node).password,
                 command: cmd,
                 timeoutMs: 15000,
             })

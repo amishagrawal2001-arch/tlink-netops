@@ -6,6 +6,7 @@
 
 import { Injectable } from '@angular/core'
 import { EventTrigger } from '../api/interfaces'
+import { nodeCreds } from './credential-store'
 
 // ── Interfaces ───────────────────────────────────────────────────────────────
 
@@ -437,7 +438,7 @@ export class WorkflowService {
 
                         const topo = invSvc?.topoSvc?.topology
                         const node = topo?.nodes?.find((n: any) => n.id === event.nodeId)
-                        if (!node || !node.sshUsername || !node.sshPassword) {
+                        if (!node || !nodeCreds(node).username || !nodeCreds(node).password) {
                             output = 'Node not reachable (missing credentials)'; ok = false; break
                         }
                         const host = (node.mgmtIp ?? '').split('/')[0].trim()
@@ -445,8 +446,8 @@ export class WorkflowService {
 
                         const result = await this._api?.sshRunCommand?.({
                             host, port: node.sshPort ?? 22,
-                            username: node.sshUsername.trim(),
-                            password: node.sshPassword,
+                            username: nodeCreds(node).username.trim(),
+                            password: nodeCreds(node).password,
                             timeoutMs: 30000,
                             command,
                         })

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, nativeImage, safeStorage } from 'electron'
 
 // Set app name before anything else — controls dock tooltip and Activity Monitor
 app.name = 'NetOps'
@@ -15,6 +15,7 @@ import {
 } from './ipc-helpers'
 import * as ptyManager from './pty-manager'
 import { SshConnectionPool } from './ssh-pool'
+import { SecretCipher, encryptSecret, decryptSecret, encryptPrefValue, decryptPrefValue, encryptJsonDocument, decryptJsonDocument } from './secrets'
 
 const sshPool = new SshConnectionPool()
 
@@ -1245,7 +1246,8 @@ ipcMain.handle('ssh-exec-multi', async (_event, rawPayload: unknown): Promise<Ss
 
 ipcMain.handle('inventory-save', async (_event, json: string, filePath: string) => {
     try {
-        fs.writeFileSync(filePath, json, 'utf8')
+        // Device passwords in the sidecar are encrypted at rest (machine-bound).
+        fs.writeFileSync(filePath, encryptJsonDocument(secretCipher, json), 'utf8')
         return { ok: true }
     } catch (err) {
         return { ok: false, message: `Failed to save inventory: ${(err as Error).message}` }
@@ -1255,7 +1257,7 @@ ipcMain.handle('inventory-save', async (_event, json: string, filePath: string) 
 ipcMain.handle('inventory-load', async (_event, filePath: string) => {
     try {
         if (!fs.existsSync(filePath)) { return { ok: false, message: 'Inventory file not found' } }
-        const json = fs.readFileSync(filePath, 'utf8')
+        const json = decryptJsonDocument(secretCipher, fs.readFileSync(filePath, 'utf8'))
         return { ok: true, json }
     } catch (err) {
         return { ok: false, message: `Failed to load inventory: ${(err as Error).message}` }
@@ -1290,17 +1292,42 @@ function savePrefs (prefs: Record<string, any>): void {
     fs.writeFileSync(prefsFilePath(), JSON.stringify(prefs, null, 2), 'utf-8')
 }
 
+// ─── Secrets at rest (safeStorage) ────────────────────────────────────────────
+// Password fields in selected prefs (device inventory, credential profiles)
+// are encrypted on write and decrypted on read, so the renderer API is
+// unchanged. Legacy plaintext is re-saved encrypted on first read.
+const secretCipher: SecretCipher = {
+    available: () => { try { return safeStorage.isEncryptionAvailable() } catch { return false } },
+    encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
+    decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
+}
+
 ipcMain.handle('pref-get', async (_e, key: string) => {
     const prefs = loadPrefs()
-    return prefs[key] ?? null
+    const { value, hadPlaintext } = decryptPrefValue(secretCipher, key, prefs[key] ?? null)
+    if (hadPlaintext) {
+        prefs[key] = encryptPrefValue(secretCipher, key, value)
+        try { savePrefs(prefs) } catch { /* best effort — still return the value */ }
+    }
+    return value
 })
 
 ipcMain.handle('pref-set', async (_e, key: string, value: any) => {
     const prefs = loadPrefs()
-    prefs[key] = value
+    prefs[key] = encryptPrefValue(secretCipher, key, value)
     savePrefs(prefs)
     return { ok: true }
 })
+
+// Synchronous so TopologyService.exportJSON/importJSON (sync APIs used all
+// over the renderer) can encrypt/decrypt password fields in topology files.
+ipcMain.on('secrets-encrypt', (e, values: unknown[]) => {
+    e.returnValue = Array.isArray(values) ? values.map(v => encryptSecret(secretCipher, v)) : []
+})
+ipcMain.on('secrets-decrypt', (e, values: unknown[]) => {
+    e.returnValue = Array.isArray(values) ? values.map(v => decryptSecret(secretCipher, v)) : []
+})
+ipcMain.on('secrets-available', (e) => { e.returnValue = secretCipher.available() })
 
 // ─── IPC: Config Snippet Library ──────────────────────────────────────────────
 

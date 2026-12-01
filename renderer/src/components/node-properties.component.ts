@@ -23,9 +23,10 @@ import { buildVendorStartupConfig, VendorConfigContext, asnToAsdot, is4ByteAsn }
 import { getVendorCommands } from '../services/vendor-command-map'
 import { mergeStaging, renderStagingConfig, buildStagingPushCommands, isSupportedStagingVendor } from '../services/vendor-staging-builder'
 import { validateConfig, ValidationResult, smokeTestForVendor } from '../services/config-validator'
-import { loadDeviceInventory, resolveSshCredentials } from '../services/inventory-creds'
+import { loadDeviceInventory, resolveSshCredentials, ResolvedSshCreds } from '../services/inventory-creds'
 import { deriveDeletesFromConfig, detectMgmtInterfaces } from '../services/delete-heuristic'
 import { PushStatusService } from '../services/push-status.service'
+import { credentialStore, nodeCreds, nodeHasCreds } from '../services/credential-store'
 
 type PanelTab = 'info' | 'ports' | 'vlans' | 'config' | 'staging' | 'notes' | 'links' | 'inv'
 type JuniperPortGroup = { count: number; suffix: 'ge' | 'xe' | 'et'; speeds: PortSpeed[] }
@@ -392,10 +393,10 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this._inventoryCache = await loadDeviceInventory()
         this.cdr.markForCheck()
     }
-    /** Resolve SSH creds for the current node — node fields, then inventory. */
-    private _resolveCreds (): { username: string; password: string; source: 'node'|'inventory'|'none'; matchedHostname?: string } {
+    /** Resolve SSH creds for the current node — profile, node fields, inventory, matching profile. */
+    private _resolveCreds (): ResolvedSshCreds {
         if (!this.node) { return { username: '', password: '', source: 'none' } }
-        return resolveSshCredentials(this.node, this._inventoryCache ?? [])
+        return resolveSshCredentials(this.node, this._inventoryCache ?? [], credentialStore.profiles)
     }
     private _getBackendSvc (): any {
         if (!this._backendSvc) {
@@ -501,7 +502,9 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     ) {}
 
     ngOnInit (): void {
+        void credentialStore.ensureLoaded()
         this._subs.push(
+            credentialStore.changed$.subscribe(() => this.cdr.markForCheck()),
             this.svc.topology$.subscribe(() => {
                 this._loadNode()
                 this.cdr.detectChanges()
@@ -2254,6 +2257,29 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
         this.draft.sshPort = sshPort
         this.svc.updateNodeConfig(this.nodeId, { sshPort })
         this.cdr.markForCheck()
+    }
+
+    // ── Credential profile ──────────────────────────────────────────────
+
+    get credentialProfiles () { return credentialStore.profiles }
+
+    applyCredentialProfile (id: string): void {
+        if (!this.nodeId) { return }
+        this.svc.updateNodeConfig(this.nodeId, { credentialProfileId: id || undefined })
+    }
+
+    /** Which login a push/poll would actually use, and where it comes from. */
+    get effectiveLoginHint (): string {
+        if (!this.node) { return '' }
+        const c = nodeCreds(this.node)
+        if (!c.username && !c.password) { return 'No login resolved — set one below, attach a profile, or add a default profile.' }
+        const who = c.username || '(no user)'
+        switch (c.source) {
+            case 'profile':   return `Using profile "${c.profileName}" → ${who}`
+            case 'inventory': return `Using device-inventory login → ${who}`
+            case 'node':      return ''
+            default:          return `Incomplete login (${c.username ? 'no password' : 'no username'})${c.profileName ? ` — profile "${c.profileName}"` : ''}`
+        }
     }
 
     applySshPassword (): void {
@@ -4230,8 +4256,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
             } else if (this.canPushSsh && api?.sshRunCommand) {
                 // Fallback to SSH
                 const host = (this.node.mgmtIp ?? '').split('/')[0].trim()
-                const username = (this.node.sshUsername ?? '').trim()
-                const password = this.node.sshPassword ?? ''
+                const { username, password } = nodeCreds(this.node)
                 const vendorKey = (this.node.vendor ?? '').trim().toLowerCase()
                 // Pass username so Junos+root routes to shell-wrapped commands.
                 const cmds = getVendorCommands(vendorKey, this.node.model ?? '', username)
@@ -4704,7 +4729,7 @@ export class NodePropertiesComponent implements OnInit, OnChanges, OnDestroy {
     get invCanPoll (): boolean {
         if (!this.node) { return false }
         const host = (this.node.mgmtIp ?? '').split('/')[0].trim()
-        return !!(host && (this.node.sshUsername ?? '').trim() && (this.node.sshPassword ?? '').trim())
+        return !!(host && nodeHasCreds(this.node))
     }
 
     invPolling = false

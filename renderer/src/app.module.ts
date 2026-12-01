@@ -28,6 +28,8 @@ import { DryRunSummaryComponent }   from './components/dry-run-summary.component
 import { WorkflowLibraryComponent } from './components/workflow-library.component'
 import { PendingApprovalsComponent } from './components/pending-approvals.component'
 import { BulkPortOpsComponent }     from './components/bulk-port-ops.component'
+import { BulkNodeEditComponent }    from './components/bulk-node-edit.component'
+import { CredentialProfilesComponent } from './components/credential-profiles.component'
 import { DeviceStagingComponent }   from './components/device-staging.component'
 import { SafeHtmlPipe }             from './pipes/safe-html.pipe'
 import { TabManagerService }       from './services/tab-manager.service'
@@ -66,6 +68,8 @@ import { TAB_MANAGER }             from './api/tokens'
         WorkflowLibraryComponent,
         PendingApprovalsComponent,
         BulkPortOpsComponent,
+        BulkNodeEditComponent,
+        CredentialProfilesComponent,
         DeviceStagingComponent,
         SafeHtmlPipe,
     ],

@@ -119,6 +119,10 @@ export interface TopologyNode {
     sshUsername?: string
     sshPassword?: string
 
+    /** Credential profile attached to this node (app-wide profile id). When
+     *  set it overrides sshUsername/sshPassword — see inventory-creds.ts. */
+    credentialProfileId?: string
+
     // Bastion / jump host for multi-hop SSH
     bastionHost?: string
     bastionPort?: number

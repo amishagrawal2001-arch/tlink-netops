@@ -106,6 +106,16 @@
         [class.err]='!mapFromInventoryMsg.ok'
       ) {{ mapFromInventoryMsg.text }}
 
+    .form-row(*ngIf='!isHostNode && !isBridgeNode')
+      label.form-label Credential Profile
+      select.form-input(
+        [ngModel]='node?.credentialProfileId ?? ""',
+        (ngModelChange)='applyCredentialProfile($event)'
+      )
+        option(value='') None — use the login below / matching rule
+        option(*ngFor='let p of credentialProfiles', [value]='p.id') {{ p.name }} ({{ p.username }})
+      .form-hint(*ngIf='effectiveLoginHint') {{ effectiveLoginHint }}
+
     .ssh-grid(*ngIf='!isHostNode && !isBridgeNode')
       .form-row
         label.form-label SSH Username

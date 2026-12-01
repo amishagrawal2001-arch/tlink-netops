@@ -330,6 +330,14 @@ contextBridge.exposeInMainWorld('netopsAPI', {
     prefSet: (key: string, value: any): Promise<any> =>
         ipcRenderer.invoke('pref-set', key, value),
 
+    // ── Secrets at rest (sync — used by TopologyService export/import) ─────
+    secretsEncrypt: (values: unknown[]): unknown[] =>
+        ipcRenderer.sendSync('secrets-encrypt', values),
+    secretsDecrypt: (values: unknown[]): unknown[] =>
+        ipcRenderer.sendSync('secrets-decrypt', values),
+    secretsAvailable: (): boolean =>
+        ipcRenderer.sendSync('secrets-available'),
+
     // ── Syslog server ─────────────────────────────────────────────────────
     syslogStart: (port?: number): Promise<any> =>
         ipcRenderer.invoke('syslog-start', port),

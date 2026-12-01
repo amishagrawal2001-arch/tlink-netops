@@ -35,6 +35,7 @@ import { ComplianceService } from '../services/compliance.service'
 import { WorkflowService } from '../services/workflow.service'
 import { PushHistoryService } from '../services/push-history.service'
 import { PushStatusService } from '../services/push-status.service'
+import { credentialStore, nodeCreds } from '../services/credential-store'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -770,13 +771,6 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     protocolAutoAssignLoopbacks = true
     protocolAutoAssignLinks = true
     protocolScope: 'all' | 'selected' = 'all'
-
-    // Bulk credential dialog
-    showBulkCredDialog = false
-    bulkCredVendor = ''
-    bulkCredUsername = ''
-    bulkCredPassword = ''
-    bulkCredMgmtPrefix = ''
 
     // Route table view
     showRouteView = false
@@ -2168,6 +2162,8 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         window.addEventListener('mouseup', this._onGestureUp, true)
         window.addEventListener('blur', this._onGestureUp)
         window.addEventListener('dragend', this._onGestureUp, true)   // native DnD swallows mouseup
+        // Credential profiles + inventory cache for the sync nodeCreds() resolver.
+        void credentialStore.ensureLoaded().then(() => this.cdr.markForCheck())
         // ── Splash screen: only on first app launch, not on new tabs ──
         if (!NetopsCanvasComponent._splashShown) {
             NetopsCanvasComponent._splashShown = true
@@ -3143,8 +3139,8 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
         const hostRaw = (node.mgmtIp ?? '').trim()
         const host = hostRaw.split('/')[0].trim()
-        const username = (node.sshUsername ?? '').trim()
-        const password = node.sshPassword ?? ''
+        const username = (nodeCreds(node).username ?? '').trim()
+        const password = nodeCreds(node).password ?? ''
         const portRaw = node.sshPort ?? 22
         const portCandidate = Number.isFinite(portRaw) ? Math.trunc(portRaw) : 22
         const port = portCandidate >= 1 && portCandidate <= 65535 ? portCandidate : 22
@@ -3325,7 +3321,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const hasCtn = this.clabContainers?.some(c => c.name.endsWith('-' + safeName) && c.state === 'running')
         if (hasCtn) { return true }
         const host = (node.mgmtIp ?? '').split('/')[0]
-        return !!(host && node.sshUsername && node.sshPassword)
+        return !!(host && nodeCreds(node).username && nodeCreds(node).password)
     }
 
     /** Fetch running config from device and show diff in a popup window */
@@ -3356,11 +3352,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                 if (!host || !api?.sshShellSession) { throw new Error('No SSH access') }
                 let result: any
                 if (this.invSvc.hasBackend) {
-                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, node.sshUsername ?? '', node.sshPassword ?? '', cmds.showRunningConfig)
+                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username ?? '', nodeCreds(node).password ?? '', cmds.showRunningConfig)
                 } else {
                     result = await api.sshShellSession({
                         host, port: node.sshPort ?? 22,
-                        username: node.sshUsername ?? '', password: node.sshPassword ?? '',
+                        username: nodeCreds(node).username ?? '', password: nodeCreds(node).password ?? '',
                         commands: [cmds.showRunningConfig],
                     })
                 }
@@ -3561,7 +3557,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
         // Resolve credentials with inventory fallback.
         const inventory = await loadDeviceInventory()
-        const creds = resolveSshCredentials(node, inventory)
+        const creds = resolveSshCredentials(node, inventory, credentialStore.profiles)
         if (creds.source === 'none') {
             this.statusMsg = `${node.label}: no SSH credentials (set on Info tab or in Device Mapper inventory)`
             this.cdr.markForCheck()
@@ -3769,7 +3765,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (this.clabContainers?.some(c => c.name.endsWith('-' + safeName) && c.state === 'running')) { return true }
         // SSH-based?
         const host = (node.mgmtIp ?? '').split('/')[0]
-        if (host && node.sshUsername && node.sshPassword) { return true }
+        if (host && nodeCreds(node).username && nodeCreds(node).password) { return true }
         if (node.mapped && host) { return true }
         return false
     }
@@ -4812,6 +4808,14 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (ev.key === 'F1') {
             ev.preventDefault()
             this.openHelpDialog()
+            return
+        }
+
+        // Ctrl+Shift+E → edit all selected devices together
+        if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'e') {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            this.openBulkEdit()
             return
         }
 
@@ -6698,8 +6702,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             if (entry.sshPassword) { changes.sshPassword = entry.sshPassword }
             this.svc.updateNodeConfig(nodeId, changes)
             // Track which nodes are still missing creds after the merge
-            const finalUser = entry.sshUsername || node.sshUsername
-            const finalPass = entry.sshPassword || node.sshPassword
+            const finalUser = entry.sshUsername || nodeCreds(node).username
+            const finalPass = entry.sshPassword || nodeCreds(node).password
             if (!finalUser || !finalPass) { credsMissing++ }
         }
 
@@ -6873,7 +6877,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (this.digitalTwinActive) {
             // Check what data sources are available
             const hasLab = this.clabDeployed && this.clabContainers?.length > 0
-            const mappedNodes = this.topology.nodes.filter(n => n.mapped && n.mgmtIp && n.sshUsername)
+            const mappedNodes = this.topology.nodes.filter(n => n.mapped && n.mgmtIp && nodeCreds(n).username)
             const hasMapped = mappedNodes.length > 0
 
             const viaServer = this.invSvc.hasBackend
@@ -6949,7 +6953,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
         // Poll health for mapped nodes via SSH
         for (const node of this.topology.nodes) {
-            if (!node.mapped || !node.mgmtIp || !node.sshUsername) { continue }
+            if (!node.mapped || !node.mgmtIp || !nodeCreds(node).username) { continue }
             try {
                 await this.invSvc.pollDevice(node.id)
                 const devVer = this.invSvc.store.deviceVersions[node.id]
@@ -7587,34 +7591,27 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     // ── Bulk credential setting ──────────────────────────────────────────────
 
-    openBulkCredDialog (): void {
-        this.bulkCredVendor = ''
-        this.bulkCredUsername = ''
-        this.bulkCredPassword = ''
-        this.bulkCredMgmtPrefix = ''
-        this.showBulkCredDialog = true
-        this.closeCtxMenu()
+    // ── Bulk device edit / credential profiles ──────────────────────────────
+
+    /** Node ids the Bulk Edit dialog is open for (null = closed). Captured at
+     *  open time so changing the canvas selection doesn't retarget it. */
+    bulkEditNodeIds: string[] | null = null
+    showCredentialProfiles = false
+
+    openBulkEdit (): void {
+        if (this.selectedNodeIds.size < 2) {
+            this.statusMsg = 'Select 2+ devices to edit them together'
+            this.cdr.markForCheck()
+            return
+        }
+        this.bulkEditNodeIds = [...this.selectedNodeIds]
         this.cdr.markForCheck()
     }
 
-    applyBulkCredentials (): void {
-        const ids = [...this.selectedNodeIds]
-        if (!ids.length) { return }
-        const changes: any = {}
-        if (this.bulkCredVendor.trim()) { changes.vendor = this.bulkCredVendor.trim() }
-        if (this.bulkCredUsername.trim()) { changes.sshUsername = this.bulkCredUsername.trim() }
-        if (this.bulkCredPassword) { changes.sshPassword = this.bulkCredPassword }
-
-        for (let i = 0; i < ids.length; i++) {
-            const nodeChanges = { ...changes }
-            if (this.bulkCredMgmtPrefix.trim()) {
-                nodeChanges.mgmtIp = this.bulkCredMgmtPrefix.trim() + (10 + i)
-            }
-            this.svc.updateNodeConfig(ids[i], nodeChanges)
-        }
-
-        this.showBulkCredDialog = false
-        this.statusMsg = `Applied credentials to ${ids.length} node(s)`
+    /** Device Mapper may have changed the saved inventory — refresh the
+     *  credential resolver's cache. */
+    refreshCredentialInventory (): void {
+        void credentialStore.refreshInventory().then(() => this.cdr.markForCheck())
         this.cdr.markForCheck()
     }
 
@@ -7636,17 +7633,17 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
         for (const node of this.topology.nodes) {
             const host = (node.mgmtIp ?? '').split('/')[0].trim()
-            if (!host || !node.sshUsername || !node.vendor) { continue }
+            if (!host || !nodeCreds(node).username || !node.vendor) { continue }
             const cmds = getVendorCommands(node.vendor)
             if (!cmds.showRouteTable) { continue }
             try {
                 let result: any
                 if (this.invSvc.hasBackend) {
-                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, node.sshUsername, node.sshPassword ?? '', cmds.showRouteTable)
+                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username, nodeCreds(node).password ?? '', cmds.showRouteTable)
                 } else {
                     result = await api.sshRunCommand({
                         host, port: node.sshPort ?? 22,
-                        username: node.sshUsername, password: node.sshPassword ?? '',
+                        username: nodeCreds(node).username, password: nodeCreds(node).password ?? '',
                         timeoutMs: 15000, command: cmds.showRouteTable,
                     })
                 }
@@ -7683,17 +7680,17 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
         for (const node of this.topology.nodes) {
             const host = (node.mgmtIp ?? '').split('/')[0].trim()
-            if (!host || !node.sshUsername || !node.vendor) { continue }
+            if (!host || !nodeCreds(node).username || !node.vendor) { continue }
             const cmds = getVendorCommands(node.vendor)
             if (!cmds.showInterfaceCounters) { continue }
             try {
                 let result: any
                 if (this.invSvc.hasBackend) {
-                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, node.sshUsername, node.sshPassword ?? '', cmds.showInterfaceCounters)
+                    result = await this.invSvc.backendClient.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username, nodeCreds(node).password ?? '', cmds.showInterfaceCounters)
                 } else {
                     result = await api.sshRunCommand({
                         host, port: node.sshPort ?? 22,
-                        username: node.sshUsername, password: node.sshPassword ?? '',
+                        username: nodeCreds(node).username, password: nodeCreds(node).password ?? '',
                         timeoutMs: 15000, command: cmds.showInterfaceCounters,
                     })
                 }
@@ -9612,6 +9609,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                             await this.invSvc.load(res.filePath).catch(() => false)
                             this.invSvc.setSidecarPath(res.filePath)
                             this.statusMsg = `Loaded topology: ${this.topology.name} (inventory restored)`
+                            this._noteLostSecrets()
                             this.cdr.markForCheck()
                             return
                         }
@@ -9657,6 +9655,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                     const loaded = await this._tryLoadInventorySidecar(res.filePath)
                     if (loaded) { this.statusMsg += ' (inventory restored)' }
                 }
+                this._noteLostSecrets()
             } catch (err) {
                 this.statusMsg = `Load failed: ${(err as Error).message ?? 'unknown error'}`
                 this.importError = 'Failed to load topology file'
@@ -10236,7 +10235,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (!this.ctxNodeId) { return false }
         const node = this.topology?.nodes.find(n => n.id === this.ctxNodeId)
         if (!node) { return false }
-        return !!((node.mgmtIp ?? '').trim() && (node.sshUsername ?? '').trim())
+        return !!((node.mgmtIp ?? '').trim() && (nodeCreds(node).username ?? '').trim())
     }
 
     /** Whether the right-click menu's Reboot Device option is enabled.
@@ -10280,7 +10279,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         // looks like it's a managed device (has SSH user OR was mapped via
         // Device Mapper). Pure-canvas drawings (no host) are not physical.
         if (!host) { return false }
-        return !!(node.sshUsername || (node as any).mapped)
+        return !!(nodeCreds(node).username || (node as any).mapped)
     }
 
     /** Tooltip text for Start/Suspend/Stop when they're disabled for a
@@ -10415,6 +10414,15 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     /** Show a brief toast notification at the bottom of the canvas */
+    /** After opening a file: passwords encrypted on another machine/user
+     *  can't be read here — say so instead of silently failing at push time. */
+    private _noteLostSecrets (): void {
+        const n = this.svc.lastImportLostSecrets
+        if (!n) { return }
+        this.statusMsg += ` · ${n} saved password(s) were encrypted on another machine and were not loaded — attach a credential profile (Devices ▸ Credential Profiles)`
+        this.cdr.markForCheck()
+    }
+
     private _showToast (msg: string): void {
         this.toastMessage = msg
         this.toastVisible = true
@@ -14598,8 +14606,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             }
             // Check SSH
             const host = (node.mgmtIp ?? '').split('/')[0]
-            if (host && node.sshUsername && node.sshPassword) {
-                reachableNodes.push({ node, method: 'ssh', host, username: node.sshUsername, password: node.sshPassword })
+            if (host && nodeCreds(node).username && nodeCreds(node).password) {
+                reachableNodes.push({ node, method: 'ssh', host, username: nodeCreds(node).username, password: nodeCreds(node).password })
                 continue
             }
             // Mapped device with mgmtIp
@@ -15006,7 +15014,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             const safeName = n.label.replace(/\s+/g, '-').toLowerCase()
             if (this.clabContainers?.some(c => c.name.endsWith('-' + safeName) && c.state === 'running')) { return true }
             const host = (n.mgmtIp ?? '').split('/')[0]
-            if (host && n.sshUsername && n.sshPassword) { return true }
+            if (host && nodeCreds(n).username && nodeCreds(n).password) { return true }
             if (n.mapped && host) { return true }
             return false
         })
@@ -15419,7 +15427,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                     this.cdr.markForCheck()
                     return
                 }
-                const creds = resolveSshCredentials(node, inventory)
+                const creds = resolveSshCredentials(node, inventory, credentialStore.profiles)
                 if (creds.source === 'none') {
                     this.pushStagingLog += `[${t.label}] ✗ missing SSH creds (set on node Info tab or in Device Mapper inventory)\n`
                     stagingPushResults.push({ nodeId: t.id, nodeLabel: t.label, ok: false, message: 'missing SSH credentials' })
@@ -15601,7 +15609,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             if (this.clabContainers?.some(c => c.name.endsWith('-' + safeName) && c.state === 'running')) { return false }
             const host = (n.mgmtIp ?? '').split('/')[0]
             // Direct credentials on the node
-            if (host && n.sshUsername && n.sshPassword) { return true }
+            if (host && nodeCreds(n).username && nodeCreds(n).password) { return true }
             // Mapped device: check if node has mapped=true and has management IP + global/inventory credentials
             if (n.mapped && host) { return true }
             return false
@@ -15726,7 +15734,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             const host = (node.mgmtIp ?? '').split('/')[0]
             if (!host || !api?.sshShellSession) { continue }
 
-            const creds = resolveSshCredentials(node, inventory)
+            const creds = resolveSshCredentials(node, inventory, credentialStore.profiles)
             if (creds.source === 'none') {
                 failed++
                 errors.push(`${node.label}: no SSH credentials (set via node properties Info tab or Device Mapper inventory)`)
@@ -16521,7 +16529,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const node = this.topology?.nodes.find(n => n.id === this.selectedNodeId)
         if (!node) { return false }
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        return !!(host && (node.sshUsername ?? '').trim())
+        return !!(host && (nodeCreds(node).username ?? '').trim())
     }
 
     get inventoryEntries (): {
@@ -16655,7 +16663,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                     if (!api?.sshRunCommand) { throw new Error('SSH API not available') }
                     const nodes = this.topology.nodes.filter(n => {
                         const host = (n.mgmtIp ?? '').split('/')[0]
-                        return host && n.sshUsername && n.sshPassword
+                        return host && nodeCreds(n).username && nodeCreds(n).password
                     })
                     let ok = 0, fail = 0
                     for (const n of nodes) {
@@ -16663,8 +16671,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                             const r = await api.sshRunCommand({
                                 host: (n.mgmtIp ?? '').split('/')[0],
                                 port: n.sshPort ?? 22,
-                                username: n.sshUsername,
-                                password: n.sshPassword,
+                                username: nodeCreds(n).username,
+                                password: nodeCreds(n).password,
                                 timeoutMs: 30000,
                                 command,
                             })

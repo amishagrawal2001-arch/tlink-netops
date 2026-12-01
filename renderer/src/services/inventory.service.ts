@@ -21,6 +21,7 @@ import {
 } from '../api/interfaces'
 import { NetopsSshResult } from '../api/netops-api'
 import { normalizeIfName, interfaceNamesMatch, globMatch } from './inventory-helpers'
+import { nodeCreds } from './credential-store'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -125,14 +126,14 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommands) { return }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const username = (node.sshUsername ?? '').trim()
-        const password = node.sshPassword ?? ''
+        const username = (nodeCreds(node).username ?? '').trim()
+        const password = nodeCreds(node).password ?? ''
         if (!host || !username || !password) {
             this._updateDeviceVersion(nodeId, { pollError: 'Missing SSH credentials', lastPolled: nowIso() })
             return
         }
 
-        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (node.sshUsername ?? '').trim())
+        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (nodeCreds(node).username ?? '').trim())
         const commands = [cmds.showVersion, cmds.showCpu, cmds.showMemory, cmds.showInterfaceBrief]
         if (cmds.showAlarms) { commands.push(cmds.showAlarms) }
 
@@ -294,7 +295,7 @@ export class InventoryService implements OnDestroy {
     async pollAllDevices (): Promise<void> {
         const nodes = this.topoSvc.topology.nodes.filter(n => {
             const host = (n.mgmtIp ?? '').split('/')[0].trim()
-            return host && (n.sshUsername ?? '').trim() && (n.sshPassword ?? '')
+            return host && (nodeCreds(n).username ?? '').trim() && (nodeCreds(n).password ?? '')
         })
         if (!nodes.length) { return }
 
@@ -348,8 +349,8 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommand) { return null }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const username = (node.sshUsername ?? '').trim()
-        const password = node.sshPassword ?? ''
+        const username = (nodeCreds(node).username ?? '').trim()
+        const password = nodeCreds(node).password ?? ''
         if (!host || !username || !password) { return null }
 
         const vendorKey = (node.vendor ?? '').trim().toLowerCase()
@@ -400,7 +401,7 @@ export class InventoryService implements OnDestroy {
     async pullAsnAcrossTopology (): Promise<{ pulled: number; skipped: number; failed: number; perNode: Array<{ label: string; asn: number | null }> }> {
         const nodes = this.topoSvc.topology.nodes.filter(n =>
             !['server', 'pc', 'host'].includes(n.type)
-            && n.mgmtIp && n.sshUsername && n.sshPassword,
+            && n.mgmtIp && nodeCreds(n).username && nodeCreds(n).password,
         )
         const results = await Promise.allSettled(
             nodes.map(n => this.pullAsnFromDevice(n.id).then(asn => ({ label: n.label, asn }))),
@@ -433,8 +434,8 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommand || !api?.fileHash) { return null }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const username = (node.sshUsername ?? '').trim()
-        const password = node.sshPassword ?? ''
+        const username = (nodeCreds(node).username ?? '').trim()
+        const password = nodeCreds(node).password ?? ''
         if (!host || !username || !password) { return null }
 
         const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', username)
@@ -502,7 +503,7 @@ export class InventoryService implements OnDestroy {
     async backupAllConfigs (trigger: 'manual' | 'scheduled'): Promise<number> {
         const nodes = this.topoSvc.topology.nodes.filter(n => {
             const host = (n.mgmtIp ?? '').split('/')[0].trim()
-            return host && (n.sshUsername ?? '').trim() && (n.sshPassword ?? '')
+            return host && (nodeCreds(n).username ?? '').trim() && (nodeCreds(n).password ?? '')
         })
         let count = 0
         for (const node of nodes) {
@@ -580,8 +581,8 @@ export class InventoryService implements OnDestroy {
         if (!entry) { return { ok: false, output: 'Backup entry not found' } }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const username = (node.sshUsername ?? '').trim()
-        const password = node.sshPassword ?? ''
+        const username = (nodeCreds(node).username ?? '').trim()
+        const password = nodeCreds(node).password ?? ''
         if (!host || !username || !password) {
             return { ok: false, output: 'Missing SSH credentials' }
         }
@@ -839,16 +840,16 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommand) { return }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (node.sshUsername ?? '').trim())
+        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (nodeCreds(node).username ?? '').trim())
         try {
             let result: any
             if (this._backendClient?.isConnected) {
-                result = await this._backendClient.runCommand(host, node.sshPort ?? 22, (node.sshUsername ?? '').trim(), node.sshPassword ?? '', cmds.showVersion)
+                result = await this._backendClient.runCommand(host, node.sshPort ?? 22, (nodeCreds(node).username ?? '').trim(), nodeCreds(node).password ?? '', cmds.showVersion)
             } else {
                 result = await api.sshRunCommand({
                     host, port: node.sshPort ?? 22,
-                    username: (node.sshUsername ?? '').trim(),
-                    password: node.sshPassword ?? '',
+                    username: (nodeCreds(node).username ?? '').trim(),
+                    password: nodeCreds(node).password ?? '',
                     timeoutMs: 15000,
                     command: cmds.showVersion,
                 })
@@ -872,16 +873,16 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommand) { return }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (node.sshUsername ?? '').trim())
+        const cmds = getVendorCommands(node.vendor ?? '', node.model ?? '', (nodeCreds(node).username ?? '').trim())
         try {
             let result: any
             if (this._backendClient?.isConnected) {
-                result = await this._backendClient.runCommand(host, node.sshPort ?? 22, (node.sshUsername ?? '').trim(), node.sshPassword ?? '', cmds.showVersion)
+                result = await this._backendClient.runCommand(host, node.sshPort ?? 22, (nodeCreds(node).username ?? '').trim(), nodeCreds(node).password ?? '', cmds.showVersion)
             } else {
                 result = await api.sshRunCommand({
                     host, port: node.sshPort ?? 22,
-                    username: (node.sshUsername ?? '').trim(),
-                    password: node.sshPassword ?? '',
+                    username: (nodeCreds(node).username ?? '').trim(),
+                    password: nodeCreds(node).password ?? '',
                     timeoutMs: 15000,
                     command: cmds.showVersion,
                 })
@@ -994,14 +995,14 @@ export class InventoryService implements OnDestroy {
                 const api = (window as any).netopsAPI
                 if (!api?.sshRunCommand) { break }
                 const host = (node.mgmtIp ?? '').split('/')[0].trim()
-                if (!host || !node.sshUsername || !node.sshPassword) { break }
+                if (!host || !nodeCreds(node).username || !nodeCreds(node).password) { break }
                 if (this._backendClient?.isConnected) {
-                    await this._backendClient.runCommand(host, node.sshPort ?? 22, node.sshUsername.trim(), node.sshPassword, cmd)
+                    await this._backendClient.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username.trim(), nodeCreds(node).password, cmd)
                 } else {
                     await api.sshRunCommand({
                         host, port: node.sshPort ?? 22,
-                        username: node.sshUsername.trim(),
-                        password: node.sshPassword,
+                        username: nodeCreds(node).username.trim(),
+                        password: nodeCreds(node).password,
                         timeoutMs: 15000,
                         command: cmd,
                     })
@@ -1042,7 +1043,7 @@ export class InventoryService implements OnDestroy {
         if (!api?.sshRunCommand) { return }
 
         const host = (node.mgmtIp ?? '').split('/')[0].trim()
-        if (!host || !node.sshUsername || !node.sshPassword) { return }
+        if (!host || !nodeCreds(node).username || !nodeCreds(node).password) { return }
 
         const rules = this.store.eventRules.filter(r =>
             r.enabled
@@ -1058,14 +1059,14 @@ export class InventoryService implements OnDestroy {
             try {
                 let result: any
                 if (this._backendClient?.isConnected) {
-                    const pollRes = await this._backendClient.pollDevice(host, node.sshPort ?? 22, node.sshUsername.trim(), node.sshPassword, [rule.actionConfig.checkCommand!])
+                    const pollRes = await this._backendClient.pollDevice(host, node.sshPort ?? 22, nodeCreds(node).username.trim(), nodeCreds(node).password, [rule.actionConfig.checkCommand!])
                     const cmdOutput = Array.isArray(pollRes.results) ? pollRes.results[0]?.output ?? '' : ''
                     result = { ok: pollRes.ok, output: cmdOutput, message: pollRes.message ?? '' }
                 } else {
                     result = await api.sshRunCommand({
                         host, port: node.sshPort ?? 22,
-                        username: node.sshUsername.trim(),
-                        password: node.sshPassword,
+                        username: nodeCreds(node).username.trim(),
+                        password: nodeCreds(node).password,
                         timeoutMs: 15000,
                         command: rule.actionConfig.checkCommand!,
                     })

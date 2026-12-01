@@ -13,6 +13,7 @@ import {
 } from '../api/interfaces'
 import { buildVendorStartupConfig, VendorConfigContext, BgpNeighbor, OspfInterface, IsisInterface } from './vendor-config-builder'
 import { renderStagingConfig, mergeStaging } from './vendor-staging-builder'
+import { encryptTopologySecrets, decryptTopologySecrets, getSecretsBridge } from './topology-secrets'
 import {
     normIp, ipToInt, intToIp, expandIPv6, formatIPv6WithOffset, parseBaseCidr,
     normText, keepOrIncoming, parseHostCidr,
@@ -140,6 +141,32 @@ export class TopologyService {
     /** Update any subset of a node's top-level fields (label, description, ram, image, notes, startupConfig) */
     updateNodeConfig (id: string, changes: Partial<TopologyNode>): void {
         this._patchNode(id, changes)
+    }
+
+    /**
+     * Apply per-node changes to many nodes as ONE patch (one undo step) and,
+     * when `regen` is set, regenerate configs once — instead of N patches and
+     * N regenerations, which is what made bulk edits slow on big fabrics.
+     * `undefined` values in `changes` delete that field.
+     */
+    updateNodes (updates: Array<{ id: string; changes: Partial<TopologyNode> }>, regen = true): void {
+        const byId = new Map(updates.map(u => [u.id, u.changes]))
+        if (!byId.size) { return }
+        // Edit + config regen = ONE undo step (regen patches too).
+        this.transaction(() => this._updateNodes(byId, regen))
+    }
+
+    private _updateNodes (byId: Map<string, Partial<TopologyNode>>, regen: boolean): void {
+        this._patch({
+            nodes: this.topology.nodes.map(n => {
+                const c = byId.get(n.id)
+                if (!c) { return n }
+                const next: any = { ...n, ...c }
+                for (const [k, v] of Object.entries(c)) { if (v === undefined) { delete next[k] } }
+                return next as TopologyNode
+            }),
+        })
+        if (regen) { this._regenerateConfigs() }
     }
 
     /** Dry-run: compute mapping without applying changes */
@@ -935,14 +962,24 @@ export class TopologyService {
     /** Always stamps linkStyle so a saved file is distinguishable from a
      *  pre-linkStyle file (see the routing migration in importJSON). */
     exportJSON (): string {
-        return JSON.stringify({ ...this.topology, linkStyle: this.topology.linkStyle ?? 'curved' }, null, 2)
+        const out = JSON.parse(JSON.stringify({ ...this.topology, linkStyle: this.topology.linkStyle ?? 'curved' }))
+        // Secrets are written encrypted (machine-bound) — see topology-secrets.ts.
+        encryptTopologySecrets(out, getSecretsBridge())
+        return JSON.stringify(out, null, 2)
     }
+
+    /** Encrypted secrets in the last imported file that couldn't be opened
+     *  on this machine (file came from another machine/user). The canvas
+     *  surfaces this so the user knows to attach a credential profile. */
+    lastImportLostSecrets = 0
 
     importJSON (json: string): boolean {
         try {
             const t = JSON.parse(json) as Topology
             if (!Array.isArray(t.nodes) || !Array.isArray(t.links)) { return false }
+            this._abortTransaction()
             this._history = []; this._future = []
+            this.lastImportLostSecrets = decryptTopologySecrets(t, getSecretsBridge())
             // migrate old topologies: ensure ports have enabled field
             // Reset node statuses to 'stopped' — saved status is stale; containers may not be running
             t.nodes = t.nodes.map(n => ({

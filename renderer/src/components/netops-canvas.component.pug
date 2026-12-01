@@ -385,6 +385,18 @@
           span.mi-label Apply Service Profile…
         button.menu-item(
           type='button',
+          [disabled]='selectedNodeIds.size < 2',
+          title='Set vendor, role, login, mgmt IPs, ASNs… on every selected device at once',
+          (click)='openBulkEdit(); closeMenus()'
+        )
+          span.mi-icon ☰
+          span.mi-label Edit Selected Devices{{ selectedNodeIds.size > 1 ? ' (' + selectedNodeIds.size + ')' : '' }}…
+          span.mi-shortcut Ctrl+Shift+E
+        button.menu-item(type='button', (click)='showCredentialProfiles = true; closeMenus()')
+          span.mi-icon 🔑
+          span.mi-label Credential Profiles…
+        button.menu-item(
+          type='button',
           *ngIf='hasMacVrfFabric',
           title='Add an EVPN Type-2 (MAC/IP) tenant — extends every leaf\'s VLAN set with a new L2-stretched tenant VLAN. The MAC-VRF emitter auto-adds the VNI, vlan entry, and anycast IRB.',
           (click)='addT2Tenant(); closeMenus()'
@@ -2245,8 +2257,8 @@
             .ctx-sub-header Selection ({{ selectedNodeIds.size }} nodes)
             button.ctx-item(
               type='button',
-              (click)='$event.stopPropagation(); openBulkCredDialog()'
-            ) Set SSH Credentials
+              (click)='$event.stopPropagation(); openBulkEdit(); closeCtxMenu()'
+            ) Edit {{ selectedNodeIds.size }} Devices…
             button.ctx-item(
               *ngIf='selectedNodeIds.size >= 2',
               type='button',
@@ -3930,27 +3942,6 @@
         button.btn-tool(type='button', (click)='showValidationPanel = false')
           span Close
 
-  //- ── Bulk credential dialog ──────────────────────────────────────────
-  .auto-ip-overlay(*ngIf='showBulkCredDialog', (click)='showBulkCredDialog = false')
-    .auto-ip-dialog.bulk-cred-dialog((click)='$event.stopPropagation()')
-      .auto-ip-title Set SSH Credentials ({{ selectedNodeIds.size }} nodes)
-      .bulk-cred-form
-        .bulk-cred-row
-          span.bulk-cred-label Vendor
-          input.bulk-cred-input(type='text', [(ngModel)]='bulkCredVendor', placeholder='e.g. arista, cisco, sonic')
-        .bulk-cred-row
-          span.bulk-cred-label SSH Username
-          input.bulk-cred-input(type='text', [(ngModel)]='bulkCredUsername', placeholder='admin')
-        .bulk-cred-row
-          span.bulk-cred-label SSH Password
-          input.bulk-cred-input(type='password', [(ngModel)]='bulkCredPassword')
-        .bulk-cred-row
-          span.bulk-cred-label Mgmt IP Prefix
-          input.bulk-cred-input(type='text', [(ngModel)]='bulkCredMgmtPrefix', placeholder='e.g. 172.20.20.')
-      .auto-ip-actions
-        button.btn-tool(type='button', (click)='applyBulkCredentials()') Apply
-        button.btn-tool(type='button', (click)='showBulkCredDialog = false') Cancel
-
   //- ── Peer Compare (Diff with Another Node) dialog ─────────────────────
   .auto-ip-overlay(*ngIf='showPeerCompareDialog', (click)='cancelPeerCompare()')
     .auto-ip-dialog.bulk-cred-dialog((click)='$event.stopPropagation()')
@@ -5054,7 +5045,7 @@
   device-mapper(
     *ngIf='showDeviceMapper',
     [topology]='topology',
-    (closed)='showDeviceMapper = false; cdr.markForCheck()',
+    (closed)='showDeviceMapper = false; refreshCredentialInventory()',
     (mappingApplied)='onMappingApplied($event)',
     (buildFromDiscoveryRequested)='onBuildFromDiscovery($event)',
     (liveDiscoveryDelta)='onLiveDiscoveryDelta($event)',
@@ -5132,6 +5123,19 @@
   pending-approvals(
     *ngIf='showPendingApprovals',
     (closed)='showPendingApprovals = false; cdr.markForCheck()'
+  )
+
+  //- ── Bulk device edit / credential profiles ──────────────────────────
+  bulk-node-edit(
+    *ngIf='bulkEditNodeIds',
+    [nodeIds]='bulkEditNodeIds',
+    (applied)='statusMsg = $event',
+    (closed)='bulkEditNodeIds = null; cdr.markForCheck()'
+  )
+  credential-profiles(
+    *ngIf='showCredentialProfiles',
+    [nodes]='topology.nodes',
+    (closed)='showCredentialProfiles = false; cdr.markForCheck()'
   )
 
   //- ── Bulk Port Operations ────────────────────────────────────────────

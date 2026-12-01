@@ -7,6 +7,7 @@ import { TopologyService } from '../services/topology.service'
 import { InventoryService } from '../services/inventory.service'
 import { diffLines, diffStats, foldUnchanged, diffToUnifiedText, DiffHunk } from '../services/config-diff'
 import { getVendorCommands } from '../services/vendor-command-map'
+import { nodeCreds } from '../services/credential-store'
 
 type Source = 'generated' | 'live' | 'backup' | 'manual'
 
@@ -173,7 +174,7 @@ export class ConfigDiffComponent implements OnInit {
     private async _pullLive (_forceRefresh: boolean): Promise<string> {
         const node = this.topoSvc.getNode(this.nodeId)
         if (!node) { throw new Error('Node not found') }
-        if (!node.mgmtIp || !node.sshUsername || !node.sshPassword) {
+        if (!node.mgmtIp || !nodeCreds(node).username || !nodeCreds(node).password) {
             throw new Error('Node has no SSH credentials configured')
         }
         const api = (window as any).netopsAPI
@@ -185,8 +186,8 @@ export class ConfigDiffComponent implements OnInit {
         const result = await api.sshRunCommand({
             host: node.mgmtIp,
             port: node.sshPort ?? 22,
-            username: node.sshUsername,
-            password: node.sshPassword,
+            username: nodeCreds(node).username,
+            password: nodeCreds(node).password,
             command: cmd,
             timeoutMs: 15000,
         })

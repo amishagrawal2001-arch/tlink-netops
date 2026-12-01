@@ -17,6 +17,7 @@ import {
     loadDeviceInventory, resolveSshCredentials,
 } from '../services/inventory-creds'
 import { Subscription } from 'rxjs'
+import { credentialStore } from '../services/credential-store'
 
 @Component({
     selector: 'automation-dashboard',
@@ -249,7 +250,7 @@ export class AutomationDashboardComponent implements OnInit, OnDestroy {
             if (!n.vendor) { missingVendor++ }
             const host = (n.mgmtIp ?? '').split('/')[0].trim()
             if (!host) { missingMgmtIp++ }
-            const creds = resolveSshCredentials(n, this._inventoryCache)
+            const creds = resolveSshCredentials(n, this._inventoryCache, credentialStore.profiles)
             if (host && creds.source !== 'none') { canPush++ }
             else if (host) { missingCreds++ }
         }

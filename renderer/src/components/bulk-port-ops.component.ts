@@ -6,6 +6,7 @@ import { TopologyNode, NodePort } from '../api/interfaces'
 import { TopologyService } from '../services/topology.service'
 import { InventoryService } from '../services/inventory.service'
 import { WorkflowService, WorkflowStep, Workflow } from '../services/workflow.service'
+import { nodeCreds } from '../services/credential-store'
 
 type BulkAction = 'shut' | 'no-shut' | 'mtu' | 'description' | 'clear-counters'
 
@@ -91,7 +92,7 @@ export class BulkPortOpsComponent implements OnInit {
             // Skip non-network types
             if (n.type === 'host' || n.type === 'pc' || n.type === 'cloud' || n.type === 'bridge') { continue }
             const host = (n.mgmtIp ?? '').split('/')[0]
-            if (!host || !n.sshUsername || !n.sshPassword) { continue }   // can't push without creds
+            if (!host || !nodeCreds(n).username || !nodeCreds(n).password) { continue }   // can't push without creds
             for (const p of n.ports) {
                 out.push({
                     node: n,

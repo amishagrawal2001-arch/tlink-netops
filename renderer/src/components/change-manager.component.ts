@@ -4,6 +4,7 @@ import {
 } from '@angular/core'
 import { ChangeManagementService, ChangeRequest, ChangeStatus } from '../services/change-management.service'
 import { TopologyService } from '../services/topology.service'
+import { nodeCreds } from '../services/credential-store'
 
 @Component({
     selector: 'change-manager',
@@ -162,7 +163,7 @@ export class ChangeManagerComponent implements OnInit {
             if (!node || !api?.sshRunCommand) { throw new Error('Node not reachable') }
 
             const host = (node.mgmtIp ?? '').split('/')[0].trim()
-            if (!host || !node.sshUsername || !node.sshPassword) {
+            if (!host || !nodeCreds(node).username || !nodeCreds(node).password) {
                 throw new Error('Missing credentials or management IP')
             }
 
@@ -171,12 +172,12 @@ export class ChangeManagerComponent implements OnInit {
             const backend = this._getBackendSvc()
             let result: any
             if (backend?.isConnected) {
-                result = await backend.runCommand(host, node.sshPort ?? 22, node.sshUsername.trim(), node.sshPassword, command)
+                result = await backend.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username.trim(), nodeCreds(node).password, command)
             } else {
                 result = await api.sshRunCommand({
                     host, port: node.sshPort ?? 22,
-                    username: node.sshUsername.trim(),
-                    password: node.sshPassword,
+                    username: nodeCreds(node).username.trim(),
+                    password: nodeCreds(node).password,
                     timeoutMs: 30000,
                     command,
                 })
@@ -200,19 +201,19 @@ export class ChangeManagerComponent implements OnInit {
             if (!node || !api?.sshRunCommand) { throw new Error('Node not reachable') }
 
             const host = (node.mgmtIp ?? '').split('/')[0].trim()
-            if (!host || !node.sshUsername || !node.sshPassword) {
+            if (!host || !nodeCreds(node).username || !nodeCreds(node).password) {
                 throw new Error('Missing credentials or management IP')
             }
 
             const backend = this._getBackendSvc()
             let result: any
             if (backend?.isConnected) {
-                result = await backend.runCommand(host, node.sshPort ?? 22, node.sshUsername.trim(), node.sshPassword, 'show running-config')
+                result = await backend.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username.trim(), nodeCreds(node).password, 'show running-config')
             } else {
                 result = await api.sshRunCommand({
                     host, port: node.sshPort ?? 22,
-                    username: node.sshUsername.trim(),
-                    password: node.sshPassword,
+                    username: nodeCreds(node).username.trim(),
+                    password: nodeCreds(node).password,
                     timeoutMs: 30000,
                     command: 'show running-config',
                 })
@@ -236,7 +237,7 @@ export class ChangeManagerComponent implements OnInit {
             if (!node || !api?.sshRunCommand) { throw new Error('Node not reachable') }
 
             const host = (node.mgmtIp ?? '').split('/')[0].trim()
-            if (!host || !node.sshUsername || !node.sshPassword) {
+            if (!host || !nodeCreds(node).username || !nodeCreds(node).password) {
                 throw new Error('Missing credentials or management IP')
             }
 
@@ -244,12 +245,12 @@ export class ChangeManagerComponent implements OnInit {
             const backend = this._getBackendSvc()
             let result: any
             if (backend?.isConnected) {
-                result = await backend.runCommand(host, node.sshPort ?? 22, node.sshUsername.trim(), node.sshPassword, command)
+                result = await backend.runCommand(host, node.sshPort ?? 22, nodeCreds(node).username.trim(), nodeCreds(node).password, command)
             } else {
                 result = await api.sshRunCommand({
                     host, port: node.sshPort ?? 22,
-                    username: node.sshUsername.trim(),
-                    password: node.sshPassword,
+                    username: nodeCreds(node).username.trim(),
+                    password: nodeCreds(node).password,
                     timeoutMs: 30000,
                     command,
                 })

@@ -5,6 +5,7 @@ import {
 import { ComplianceService, GoldenConfigRule, ComplianceResult } from '../services/compliance.service'
 import { InventoryService } from '../services/inventory.service'
 import { TopologyService } from '../services/topology.service'
+import { nodeCreds } from '../services/credential-store'
 
 @Component({
     selector: 'compliance-panel',
@@ -135,7 +136,7 @@ export class CompliancePanelComponent implements OnInit {
 
         const topo = this.topoSvc.topology
         const nodes = (topo?.nodes ?? [])
-            .filter(n => n.vendor && n.sshUsername && n.sshPassword)
+            .filter(n => n.vendor && nodeCreds(n).username && nodeCreds(n).password)
             .map(n => ({
                 id: n.id,
                 label: n.label,

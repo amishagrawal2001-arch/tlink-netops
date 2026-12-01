@@ -11,6 +11,7 @@ import {
     groupByCategory, searchPlaybooks,
     CustomPlaybook, loadCustomPlaybooks, saveCustomPlaybooks, customAsTemplate,
 } from '../services/workflow-library'
+import { nodeCreds } from '../services/credential-store'
 
 interface RunRow {
     node: TopologyNode
@@ -233,7 +234,7 @@ export class WorkflowLibraryComponent implements OnInit {
         for (const n of this.topoSvc.topology.nodes) {
             // Filter out non-network types
             if (n.type === 'host' || n.type === 'pc' || n.type === 'cloud' || n.type === 'bridge') { continue }
-            const hasCreds = !!n.sshUsername && !!n.sshPassword && !!(n.mgmtIp || '').split('/')[0]
+            const hasCreds = !!nodeCreds(n).username && !!nodeCreds(n).password && !!(n.mgmtIp || '').split('/')[0]
             const vendorOk = pb.vendors.length === 0
                 || pb.vendors.some(v => (n.vendor || '').toLowerCase().startsWith(v.toLowerCase()))
             const supported = hasCreds && vendorOk

@@ -2503,3 +2503,11 @@ $radius:      6px;
     color: #fff !important;
   }
 }
+
+// Credential profile: where the effective login comes from.
+.form-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}

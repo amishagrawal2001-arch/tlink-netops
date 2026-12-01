@@ -1,0 +1,121 @@
+mixin textField(key, label, ph)
+  label.bd-field([class.bd-touched]=`touched.has('${key}')`)
+    span.bd-label #{label}
+    input.bd-input(
+      type='text',
+      [ngModel]=`values['${key}']`,
+      (ngModelChange)=`set('${key}', $event)`,
+      [placeholder]=`placeholder('${key}', '${ph}')`
+    )
+    button.bd-reset(type='button', *ngIf=`touched.has('${key}')`, (click)=`reset('${key}')`, title='Leave unchanged') ↺
+
+mixin selectField(key, label)
+  label.bd-field([class.bd-touched]=`touched.has('${key}')`)
+    span.bd-label #{label}
+    select.bd-input([ngModel]=`values['${key}']`, (ngModelChange)=`set('${key}', $event)`)
+      option(value='', *ngIf=`mixed['${key}'] && !touched.has('${key}')`, disabled) — mixed ({{ mixed['#{key}'] }} values) —
+      block
+    button.bd-reset(type='button', *ngIf=`touched.has('${key}')`, (click)=`reset('${key}')`, title='Leave unchanged') ↺
+
+.bd-overlay((click)='close()')
+  .bd-dialog((click)='$event.stopPropagation()')
+    .bd-header
+      h3.bd-title
+        | Edit {{ nodeIds.length }} devices
+        span.bd-subtitle Only fields you change are written. A changed field left blank is cleared on every device.
+      button.bd-close(type='button', (click)='close()') ✕
+
+    .bd-body
+      .bd-section-title Device
+      .bd-grid
+        +textField('vendor', 'Vendor', 'e.g. Juniper')
+        +textField('model', 'Model', 'e.g. QFX5120-48Y')
+        +selectField('role', 'Role')
+          option(value='') (none)
+          option(*ngFor='let r of roles', [value]='r') {{ roleMeta[r].label }}
+        +textField('image', 'Image', 'container / VM image')
+        +textField('description', 'Description', '')
+      .bd-hint(*ngIf='touched.has("vendor") || touched.has("model")')
+        | Interface names are not renamed for the new vendor — use the single-device panel if ports need re-labelling.
+
+      .bd-section-title Login
+      .bd-grid
+        +selectField('credentialProfileId', 'Credential profile')
+          option(value='') None — use own login / matching rule
+          option(*ngFor='let p of profiles', [value]='p.id') {{ p.name }} ({{ p.username }})
+        +textField('sshUsername', 'SSH username', '')
+        label.bd-field([class.bd-touched]='touched.has("sshPassword")')
+          span.bd-label SSH password
+          input.bd-input(
+            type='password',
+            autocomplete='new-password',
+            [ngModel]='values.sshPassword',
+            (ngModelChange)='set("sshPassword", $event)',
+            [placeholder]='placeholder("sshPassword")'
+          )
+          button.bd-reset(type='button', *ngIf='touched.has("sshPassword")', (click)='reset("sshPassword")', title='Leave unchanged') ↺
+        +textField('sshPort', 'SSH port', '22')
+      .bd-hint(*ngIf='(touched.has("sshUsername") || touched.has("sshPassword")) && !touched.has("credentialProfileId")')
+        | Typing a login detaches any credential profile attached to these devices, so the typed login is the one used.
+      .bd-hint(*ngIf='!profiles.length')
+        | Tip: a credential profile (Devices ▸ Credential Profiles) avoids storing the same password on every device.
+
+      .bd-section-title Management IP
+      .bd-grid
+        label.bd-field
+          span.bd-label Mgmt IP
+          select.bd-input([(ngModel)]='mgmtMode')
+            option(value='keep') Leave unchanged
+            option(value='sequence') Assign a sequence
+            option(value='clear') Clear
+        ng-container(*ngIf='mgmtMode === "sequence"')
+          label.bd-field
+            span.bd-label Start IP
+            input.bd-input(type='text', [(ngModel)]='mgmtStart', placeholder='172.20.20.11')
+          label.bd-field
+            span.bd-label Prefix length
+            input.bd-input(type='text', [(ngModel)]='mgmtPrefixLen', placeholder='optional, e.g. 24')
+
+      .bd-section-title Routing
+      .bd-grid
+        label.bd-field
+          span.bd-label BGP ASN
+          select.bd-input([(ngModel)]='asnMode')
+            option(value='keep') Leave unchanged
+            option(value='same') Same ASN on all
+            option(value='sequence') Count up per device
+        label.bd-field(*ngIf='asnMode !== "keep"')
+          span.bd-label {{ asnMode === 'sequence' ? 'First ASN' : 'ASN' }}
+          input.bd-input(type='text', [(ngModel)]='asnStart', placeholder='65001')
+        +textField('ospfArea', 'OSPF area', '0')
+        +selectField('isisLevel', 'IS-IS level')
+          option(value='') (none)
+          option(value='1') Level 1
+          option(value='2') Level 2
+          option(value='12') Level 1-2
+        +selectField('mplsLdp', 'MPLS LDP')
+          option(value='no') Off
+          option(value='yes') On
+
+      .bd-section-title Monitoring
+      .bd-grid
+        +selectField('pollMethod', 'Poll method')
+          option(value='') (default)
+          option(value='ssh') SSH
+          option(value='snmp') SNMP
+        +selectField('telemetryEnabled', 'gNMI telemetry')
+          option(value='no') Off
+          option(value='yes') On
+
+      .bd-preview(*ngIf='sequencePreview.length')
+        .bd-section-title Order (sorted by hostname)
+        .bd-preview-row(*ngFor='let r of sequencePreview') {{ r }}
+        .bd-preview-row(*ngIf='nodeIds.length > 4') … {{ nodeIds.length - 4 }} more
+
+    .bd-footer
+      .bd-status(*ngIf='!error') {{ loginCoverage }}
+      .bd-error(*ngIf='error') {{ error }}
+      .bd-spacer
+      button.bd-btn(type='button', (click)='close()') Cancel
+      button.bd-btn.bd-primary(type='button', [disabled]='!changeCount', (click)='apply()')
+        | Apply{{ changeCount ? ' ' + changeCount + ' change' + (changeCount === 1 ? '' : 's') : '' }}
