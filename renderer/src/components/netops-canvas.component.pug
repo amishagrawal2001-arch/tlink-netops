@@ -2234,6 +2234,8 @@
           .ctx-sub-header Topology
           button.ctx-item(type='button', (click)='ctxStartLink($event, ctxNodeId!)') Add Link
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxRename(ctxNodeId!)') Rename
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("front")') Bring to Front
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("back")') Send to Back
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSimulateFailure(ctxNodeId!)')
             | {{ isNodeSimFailed(ctxNodeId!) ? 'Remove Failure' : 'Simulate Failure' }}
 
@@ -2321,7 +2323,14 @@
             .ctx-sub-header Sketched
             button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkToggleSketched()')
               | {{ getCtxLink()?.sketched ? '✓ Hand-drawn' : '  Hand-drawn' }}
-            button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkToggleRouting()')
+            .ctx-sub-header Route
+            button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkSetRouting(undefined)')
+              | {{ !getCtxLink()?.routing ? '✓ Canvas default' : '  Canvas default' }}
+            button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkSetRouting("curved")')
+              | {{ getCtxLink()?.routing === 'curved' ? '✓ Curved' : '  Curved' }}
+            button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkSetRouting("straight")')
+              | {{ getCtxLink()?.routing === 'straight' ? '✓ Straight' : '  Straight' }}
+            button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxLinkSetRouting("orthogonal")')
               | {{ getCtxLink()?.routing === 'orthogonal' ? '✓ Orthogonal' : '  Orthogonal' }}
             .ctx-sub-header Color
             .ctx-style-row((mousedown)='$event.stopPropagation()')
@@ -2357,6 +2366,8 @@
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeEditLabel()') Edit Label
           button.ctx-item(type='button', (click)='$event.stopPropagation(); copyShape(); ctxShapeId = null') Copy
           button.ctx-item(type='button', (click)='$event.stopPropagation(); toggleShapeLock(ctxShapeId!)') {{ isShapeLocked(ctxShapeId!) ? '🔓 Unlock' : '🔒 Lock' }}
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeOrder("front")') Bring to Front
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeOrder("back")') Send to Back
           .ctx-sep
           button.ctx-item.ctx-danger(type='button', [disabled]='isShapeLocked(ctxShapeId!)', (click)='$event.stopPropagation(); deleteAnnotation(ctxShapeId!); ctxShapeId = null') Delete Shape
           button.ctx-item.ctx-close(type='button', (click)='$event.stopPropagation(); ctxShapeId = null') Cancel

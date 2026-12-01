@@ -226,7 +226,8 @@ export interface TopologyLink {
     linkWidth?: number      // custom stroke width
     showArrow?: boolean     // show arrowhead at target end
     arrowStart?: boolean    // show arrowhead at source end
-    routing?: 'straight' | 'orthogonal'  // path routing style
+    /** Per-link path style. Unset = follow Topology.linkStyle. */
+    routing?: 'curved' | 'straight' | 'orthogonal'
     sketched?: boolean      // sketched/hand-drawn style
     waypoints?: { x: number; y: number }[]  // intermediate points for custom routing
     labelFontSize?: number  // DEPRECATED (migrated to labels[])
@@ -360,6 +361,10 @@ export interface Topology {
     annotations?: Annotation[]
     createdAt: string
     updatedAt: string
+
+    /** Default drawing style for links without a per-link `routing`.
+     *  Unset = 'curved'. Saved with the topology. */
+    linkStyle?: 'curved' | 'straight'
 
     // Routing config generation hints (set by builder or template)
     underlayProtocol?: 'ebgp' | 'ibgp-rr' | 'ibgp-fullmesh' | 'ospf' | 'ospfv3' | 'isis'

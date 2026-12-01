@@ -9,7 +9,7 @@ import {
     VLAN_TEMPLATES, VlanDefinition,
     PreviewNode, PreviewLink, PreviewTopology,
     SERVICE_PROFILES, ServiceProfile, ServicePortRule,
-    parseVlanList,
+    parseVlanList, NODE_W, NODE_H,
 } from '../api/interfaces'
 import { buildVendorStartupConfig, VendorConfigContext, BgpNeighbor, OspfInterface, IsisInterface } from './vendor-config-builder'
 import { renderStagingConfig, mergeStaging } from './vendor-staging-builder'
@@ -55,13 +55,47 @@ export class TopologyService {
 
     updateDescription (description: string): void { this._patch({ description }) }
 
+    // ── Undo coalescing ────────────────────────────────────────────────────
+    // A "transaction" groups every _patch() between begin/end into ONE undo
+    // step. The canvas opens one on mousedown and closes it on mouseup so a
+    // drag (which patches on every mousemove) undoes in a single Cmd+Z
+    // instead of flooding the 50-entry history. The pre-transaction state is
+    // pushed lazily on the first patch, so a click that changes nothing
+    // leaves no empty undo entry. Nested begin() calls are ref-counted.
+    private _txDepth = 0
+    private _txBase: Topology | null = null
+    private _txDirty = false
+
+    beginTransaction (): void {
+        if (this._txDepth++ === 0) {
+            this._txBase = this._topology$.value
+            this._txDirty = false
+        }
+    }
+
+    endTransaction (): void {
+        if (this._txDepth === 0) { return }
+        if (--this._txDepth === 0) {
+            this._txBase = null
+            this._txDirty = false
+        }
+    }
+
+    /** Run `fn` as a single undo step. */
+    transaction<T> (fn: () => T): T {
+        this.beginTransaction()
+        try { return fn() } finally { this.endTransaction() }
+    }
+
     undo (): void {
+        this._abortTransaction()
         if (!this._history.length) { return }
         this._future.push(this._topology$.value)
         this._topology$.next(this._history.pop()!)
     }
 
     redo (): void {
+        this._abortTransaction()
         if (!this._future.length) { return }
         this._history.push(this._topology$.value)
         this._topology$.next(this._future.pop()!)
@@ -90,9 +124,11 @@ export class TopologyService {
         this._patchNode(id, { x, y })
     }
 
-    /** Resize a node without recording history (for continuous drag updates) */
+    /** Resize a node during a drag. Called on every mousemove, so it relies
+     *  on the canvas's gesture transaction to collapse into ONE undo step
+     *  (previously it skipped history entirely, so resizes weren't undoable). */
     resizeNodeSilent (id: string, x: number, y: number, width: number, height: number): void {
-        this._patchSilent({
+        this._patch({
             nodes: this.topology.nodes.map(n => n.id === id ? { ...n, x, y, width, height } : n),
         })
     }
@@ -426,8 +462,81 @@ export class TopologyService {
             nodes: this.topology.nodes.filter(n => n.id !== id),
             links: this.topology.links.filter(
                 l => l.sourceNodeId !== id && l.targetNodeId !== id),
+            annotations: this._annotationsWithout(id),
         })
         if (this._selectedNode$.value === id) { this._selectedNode$.next(null) }
+    }
+
+    /** Annotations with `nodeId` dropped from every zone's member list. */
+    private _annotationsWithout (nodeId: string): Annotation[] | undefined {
+        const anns = this.topology.annotations
+        if (!anns?.some(a => a.zoneNodeIds?.includes(nodeId))) { return anns }
+        return anns.map(a => a.zoneNodeIds?.includes(nodeId)
+            ? { ...a, zoneNodeIds: a.zoneNodeIds.filter(n => n !== nodeId) }
+            : a)
+    }
+
+    // ── Zone membership ────────────────────────────────────────────────────
+
+    /**
+     * Recompute zone membership by geometry: a node belongs to every zone
+     * whose rectangle contains the node's centre. Scope it with `nodeIds`
+     * (after nodes move / are added) or `zoneIds` (after a zone is resized);
+     * pairs outside the scope keep their current membership. No-op (and no
+     * undo entry) when nothing changes.
+     */
+    syncZoneMembership (scope: { nodeIds?: string[]; zoneIds?: string[] }): void {
+        const anns = this.topology.annotations ?? []
+        const nodeScope = scope.nodeIds ? new Set(scope.nodeIds) : null
+        const zoneScope = scope.zoneIds ? new Set(scope.zoneIds) : null
+        let changed = false
+        const next = anns.map(a => {
+            if (!a.isZone) { return a }
+            const wholeZone = zoneScope?.has(a.id) ?? false
+            if (!wholeZone && !nodeScope) { return a }
+            const members = new Set(a.zoneNodeIds ?? [])
+            for (const n of this.topology.nodes) {
+                if (!wholeZone && !nodeScope!.has(n.id)) { continue }
+                const cx = n.x + (n.width ?? NODE_W) / 2
+                const cy = n.y + (n.height ?? NODE_H) / 2
+                const inside = cx >= a.x && cx <= a.x + a.width && cy >= a.y && cy <= a.y + a.height
+                if (inside) { members.add(n.id) } else { members.delete(n.id) }
+            }
+            const before = a.zoneNodeIds ?? []
+            if (before.length === members.size && before.every(id => members.has(id))) { return a }
+            changed = true
+            return { ...a, zoneNodeIds: [...members] }
+        })
+        if (changed) { this._patch({ annotations: next }) }
+    }
+
+    // ── Stacking order ─────────────────────────────────────────────────────
+    // Within each layer (nodes, shapes) SVG paints in array order, so the
+    // last element is on top. Links < nodes < shapes is fixed by the layer
+    // groups in the template.
+
+    reorderNodes (ids: string[], where: 'front' | 'back'): void {
+        const set = new Set(ids)
+        const moved = this.topology.nodes.filter(n => set.has(n.id))
+        if (!moved.length) { return }
+        const rest = this.topology.nodes.filter(n => !set.has(n.id))
+        this._patch({ nodes: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] })
+    }
+
+    reorderAnnotations (ids: string[], where: 'front' | 'back'): void {
+        const anns = this.topology.annotations ?? []
+        const set = new Set(ids)
+        const moved = anns.filter(a => set.has(a.id))
+        if (!moved.length) { return }
+        const rest = anns.filter(a => !set.has(a.id))
+        this._patch({ annotations: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] })
+    }
+
+    // ── Link drawing style ─────────────────────────────────────────────────
+
+    /** Topology-wide default for links without a per-link `routing`. */
+    setLinkStyle (style: 'curved' | 'straight'): void {
+        this._patch({ linkStyle: style })
     }
 
     selectNode (id: string | null): void {
@@ -441,20 +550,66 @@ export class TopologyService {
 
     /** Duplicate a node with an x/y offset; returns the new node's id */
     duplicateNode (source: TopologyNode, dx: number, dy: number): string {
-        const id = uuid()
-        const node: TopologyNode = {
+        const node = this._cloneNode(source, dx, dy)
+        this._patch({ nodes: [...this.topology.nodes, node] })
+        return node.id
+    }
+
+    /**
+     * Paste a set of nodes plus the links that run BETWEEN them, as one undo
+     * step. Links to nodes outside the set are dropped (their far end isn't
+     * being copied). Returns the new node ids in input order.
+     */
+    pasteNodes (sources: TopologyNode[], links: TopologyLink[], dx: number, dy: number): string[] {
+        const idMap = new Map<string, string>()
+        const clones = sources.map(s => {
+            const c = this._cloneNode(s, dx, dy)
+            idMap.set(s.id, c.id)
+            return c
+        })
+        const clonedLinks: TopologyLink[] = links
+            .filter(l => idMap.has(l.sourceNodeId) && idMap.has(l.targetNodeId)
+                && !l.sourceAnnotationId && !l.targetAnnotationId)
+            .map(l => ({
+                ...l,
+                id: uuid(),
+                sourceNodeId: idMap.get(l.sourceNodeId)!,
+                targetNodeId: idMap.get(l.targetNodeId)!,
+                status: undefined,
+                waypoints: l.waypoints?.map(w => ({ x: w.x + dx, y: w.y + dy })),
+                labels: l.labels?.map(lb => ({ ...lb, id: uuid() })),
+            }))
+        this._patch({
+            nodes: [...this.topology.nodes, ...clones],
+            links: [...this.topology.links, ...clonedLinks],
+        })
+        return clones.map(c => c.id)
+    }
+
+    /** Copy a node's drawing + config shape, but NOT its per-device identity
+     *  (mgmt IP, loopbacks, serial, SR SIDs, host NIC mapping). Keeping those
+     *  produced a clone that collided with the original on every address. */
+    private _cloneNode (source: TopologyNode, dx: number, dy: number): TopologyNode {
+        return {
             ...source,
-            id,
+            id: uuid(),
             x: source.x + dx,
             y: source.y + dy,
             label: source.label + '-copy',
             status: 'stopped',
-            ports: source.ports.map(p => ({ ...p, ipAddress: undefined })),
+            ports: source.ports.map(p => ({ ...p, ipAddress: undefined, ipv6Address: undefined })),
             mapped: false,
             mappedBy: undefined,
+            mgmtIp: undefined,
+            loopbackIp: undefined,
+            loopbackIpv6: undefined,
+            loopbackIpSecondary: undefined,
+            serialNumber: undefined,
+            sourceId: undefined,
+            nodeSid: undefined,
+            srv6Locator: undefined,
+            hostInterface: undefined,
         }
-        this._patch({ nodes: [...this.topology.nodes, node] })
-        return id
     }
 
     // ── Link CRUD ──────────────────────────────────────────────────────────
@@ -777,7 +932,11 @@ export class TopologyService {
 
     rename (name: string): void { this._patch({ name }) }
 
-    exportJSON (): string { return JSON.stringify(this.topology, null, 2) }
+    /** Always stamps linkStyle so a saved file is distinguishable from a
+     *  pre-linkStyle file (see the routing migration in importJSON). */
+    exportJSON (): string {
+        return JSON.stringify({ ...this.topology, linkStyle: this.topology.linkStyle ?? 'curved' }, null, 2)
+    }
 
     importJSON (json: string): boolean {
         try {
@@ -791,6 +950,13 @@ export class TopologyService {
                 status: 'stopped' as NodeStatus,
                 ports: n.ports.map(p => ({ ...p, enabled: p.enabled ?? true })),
             }))
+            // Before per-link curved/straight existed, routing 'straight' was
+            // what toggling Orthogonal OFF wrote — it meant "use the canvas
+            // default", not "force straight". Drop it so those links keep
+            // following the topology-wide style.
+            t.links = t.links.map(l => (l.routing as string) === 'straight' && !t.linkStyle
+                ? { ...l, routing: undefined }
+                : l)
             this._topology$.next(t)
             this._selectedNode$.next(null)
             this._selectedLink$.next(null)
@@ -3314,9 +3480,27 @@ export class TopologyService {
         })
     }
 
+    /** Undo/redo mid-gesture: close the open transaction so later patches in
+     *  the same gesture start a fresh undo step rather than silently
+     *  merging into whatever state undo just restored. */
+    private _abortTransaction (): void {
+        if (this._txDepth > 0) {
+            this._txBase = this._topology$.value
+            this._txDirty = false
+        }
+    }
+
     private _patch (partial: Partial<Topology>): void {
-        this._history.push(this._topology$.value)
-        if (this._history.length > HISTORY_LIMIT) { this._history.shift() }
+        if (this._txDepth > 0) {
+            if (!this._txDirty) {
+                this._history.push(this._txBase ?? this._topology$.value)
+                if (this._history.length > HISTORY_LIMIT) { this._history.shift() }
+                this._txDirty = true
+            }
+        } else {
+            this._history.push(this._topology$.value)
+            if (this._history.length > HISTORY_LIMIT) { this._history.shift() }
+        }
         this._future = []
         this._topology$.next({
             ...this.topology, ...partial,

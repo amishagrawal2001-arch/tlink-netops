@@ -164,6 +164,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     // clipboard
     private _clipboard: TopologyNode[] = []
+    private _clipboardLinks: TopologyLink[] = []
     private _shapeClipboard: Annotation[] = []
 
     // search
@@ -617,8 +618,20 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     private _shapeDragAnchor: { x: number; y: number } | null = null  // anchor fractions (0–1)
 
     // link style: curved (default) or straight
-    linkStyleCurved = true
-    toggleLinkStyle (): void { this.linkStyleCurved = !this.linkStyleCurved; this.cdr.markForCheck() }
+    // link style: curved (default) or straight — saved on the topology so it
+    // survives reload/export; individual links can override via `routing`.
+    get linkStyleCurved (): boolean { return this.topology?.linkStyle !== 'straight' }
+    toggleLinkStyle (): void {
+        this.svc.setLinkStyle(this.linkStyleCurved ? 'straight' : 'curved')
+        this.cdr.markForCheck()
+    }
+
+    /** Effective curved/straight for one link: per-link override, else topology default. */
+    private _isCurved (link: TopologyLink): boolean {
+        if (link.routing === 'curved') { return true }
+        if (link.routing === 'straight') { return false }
+        return this.linkStyleCurved
+    }
 
     // link bend drag handle
     private _dragLinkId: string | null = null
@@ -678,7 +691,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
             `This affects only the topology canvas — inventory in the Device Mapper is unchanged.`,
         )
         if (!ok) { return }
-        for (const n of targets) { this.svc.removeNode(n.id) }
+        this.svc.transaction(() => { for (const n of targets) { this.svc.removeNode(n.id) } })
         this.statusMsg = `Removed ${targets.length} node(s) by pattern: ${this.removePattern}`
         this.showRemovePatternDialog = false
         this.cdr.markForCheck()
@@ -1898,6 +1911,31 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     private _isActiveTab = false
 
+    // ── Gesture → single undo step ──────────────────────────────────────────
+    // Capture-phase listeners so element handlers that stopPropagation()
+    // (node/shape/link mousedown) can't hide the gesture from us. Everything
+    // the service patches between press and release becomes ONE undo entry.
+    private _gestureOpen = false
+    private readonly _onGestureDown = (ev: MouseEvent): void => {
+        if (ev.button !== 0 || !this._isActiveTab || this.viewMode !== '2d') { return }
+        const svg = this.svgRef?.nativeElement
+        if (!svg || !svg.contains(ev.target as Node)) { return }
+        if (this._gestureOpen) { this.svc.endTransaction() }
+        this.svc.beginTransaction()
+        this._gestureOpen = true
+    }
+    private readonly _onGestureUp = (): void => {
+        if (!this._gestureOpen) { return }
+        // Defer so the bubbling mouseup handlers (drag-end, zone sync, link
+        // creation) still land inside this gesture's undo step.
+        setTimeout(() => this._closeGesture(), 0)
+    }
+    private _closeGesture (): void {
+        if (!this._gestureOpen) { return }
+        this._gestureOpen = false
+        this.svc.endTransaction()
+    }
+
     // ── Performance: O(1) lookup maps ────────────────────────────────────────
     private _nodeMap = new Map<string, TopologyNode>()
     private _linkMap = new Map<string, TopologyLink>()
@@ -2126,6 +2164,10 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit (): void {
+        document.addEventListener('mousedown', this._onGestureDown, true)
+        window.addEventListener('mouseup', this._onGestureUp, true)
+        window.addEventListener('blur', this._onGestureUp)
+        window.addEventListener('dragend', this._onGestureUp, true)   // native DnD swallows mouseup
         // ── Splash screen: only on first app launch, not on new tabs ──
         if (!NetopsCanvasComponent._splashShown) {
             NetopsCanvasComponent._splashShown = true
@@ -2205,6 +2247,11 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy (): void {
+        document.removeEventListener('mousedown', this._onGestureDown, true)
+        window.removeEventListener('mouseup', this._onGestureUp, true)
+        window.removeEventListener('blur', this._onGestureUp)
+        window.removeEventListener('dragend', this._onGestureUp, true)
+        this._closeGesture()
         this._subs.forEach(s => s.unsubscribe())
         if (this._rafId) { cancelAnimationFrame(this._rafId); this._rafId = null }
         if (this._clabInspectTimer) { clearTimeout(this._clabInspectTimer) }
@@ -2493,9 +2540,46 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         }
     }
 
+    /** Timestamp of the last wheel event classified as a trackpad pan —
+     *  keeps a scroll gesture (incl. its inertia tail) panning even if one
+     *  event in it looks ambiguous. */
+    private _lastTrackpadWheel = 0
+
+    /**
+     * Trackpad two-finger scroll vs. mouse wheel. Chromium reports the
+     * legacy wheelDeltaY as exactly -3 × deltaY for trackpad (pixel)
+     * scrolling, and as ±120-steps for a notched mouse wheel; horizontal
+     * delta is also a giveaway. Mouse wheels keep zooming as before.
+     */
+    private _isTrackpadScroll (ev: WheelEvent): boolean {
+        if (ev.deltaMode !== 0) { return false }
+        if (ev.deltaX !== 0) { return true }
+        const legacy = (ev as any).wheelDeltaY as number | undefined
+        if (legacy) { return legacy === -3 * ev.deltaY }
+        return !Number.isInteger(ev.deltaY)
+    }
+
     onWheel (ev: WheelEvent): void {
         if (this.viewMode !== '2d' || !this.svgRef?.nativeElement) { return }
         ev.preventDefault()
+        const now = performance.now()
+        // Pinch-to-zoom arrives as wheel + ctrlKey (macOS trackpads, Chromium).
+        if (ev.ctrlKey) {
+            const factor = Math.exp(-Math.max(-50, Math.min(50, ev.deltaY)) * 0.01)
+            const r = this.svgRef.nativeElement.getBoundingClientRect()
+            this._zoomAt(factor, ev.clientX - r.left, ev.clientY - r.top)
+            this._invalidateViewport()
+            return
+        }
+        // Two-finger scroll pans the canvas instead of zooming it.
+        if (this._isTrackpadScroll(ev) || now - this._lastTrackpadWheel < 150) {
+            this._lastTrackpadWheel = now
+            this.vpX -= ev.deltaX
+            this.vpY -= ev.deltaY
+            this._invalidateViewport()
+            this.cdr.markForCheck()
+            return
+        }
         const unit = ev.deltaMode === 0 ? 45 : (ev.deltaMode === 1 ? 3 : 1)
         const scaledDelta = ev.deltaY / unit
         const clampedDelta = Math.max(-6, Math.min(6, scaledDelta))
@@ -2628,7 +2712,11 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         const type = ev.dataTransfer?.getData('nodeType') as NodeType | undefined
         if (type) {
             const { x, y } = this.svgPt(ev as unknown as MouseEvent)
-            const node = this.svc.addNode(type, x - NODE_W / 2, y - NODE_H / 2)
+            const node = this.svc.transaction(() => {
+                const n = this.svc.addNode(type, x - NODE_W / 2, y - NODE_H / 2)
+                this.svc.syncZoneMembership({ nodeIds: [n.id] })   // dropped inside a zone → joins it
+                return n
+            })
             this.statusMsg = `Added ${node.label}`
             this.cdr.markForCheck()
             return
@@ -4842,7 +4930,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                 })
 
                 explicitLinks.forEach(id => this.svc.removeLink(id))
-                nodeIds.forEach(id => this.svc.removeNode(id))
+                this.svc.transaction(() => nodeIds.forEach(id => this.svc.removeNode(id)))
                 deletableShapeIds.forEach(id => this.svc.removeAnnotation(id))
 
                 const removedCount = explicitLinks.length + nodeIds.length + deletableShapeIds.length
@@ -5128,16 +5216,41 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             } else {
                 this.snapGuides = []; this.snapDistanceMarkers = []
             }
-            const dx = newX - this._dragAnnotation.x
-            const dy = newY - this._dragAnnotation.y
+            // Delta from the LIVE position: _dragAnnotation is the drag-start
+            // snapshot, so diffing against it gave a cumulative offset and
+            // zone members drifted further every mousemove.
+            const cur = this._annotationMap.get(this._dragAnnotation.id) ?? this._dragAnnotation
+            const dx = newX - cur.x
+            const dy = newY - cur.y
             this.svc.updateAnnotation(this._dragAnnotation.id, { x: newX, y: newY })
             this._invalidateLinkCachesForAnnotation(this._dragAnnotation.id)
             this._invalidateViewport()
-            // Move contained nodes if this is a zone
-            if (this._dragAnnotation.isZone && this._dragAnnotation.zoneNodeIds?.length) {
-                for (const nodeId of this._dragAnnotation.zoneNodeIds) {
+            // Move contained nodes (and zones nested entirely inside) with a zone.
+            // Read membership from the live topology — the drag-start object
+            // can be stale if membership changed since.
+            if (this._dragAnnotation.isZone && (dx !== 0 || dy !== 0)) {
+                const anns = this.topology.annotations ?? []
+                const outer = { x: newX - dx, y: newY - dy, w: this._dragAnnotation.width, h: this._dragAnnotation.height }
+                const zones = anns.filter(a => a.isZone && (a.id === this._dragAnnotation!.id || (
+                    a.x >= outer.x && a.y >= outer.y &&
+                    a.x + a.width <= outer.x + outer.w && a.y + a.height <= outer.y + outer.h)))
+                const nodeIds = new Set<string>()
+                for (const z of zones) {
+                    const live = z.id === this._dragAnnotation.id ? anns.find(a => a.id === z.id) ?? z : z
+                    live.zoneNodeIds?.forEach(id => nodeIds.add(id))
+                    if (z.id !== this._dragAnnotation.id) {
+                        this.svc.updateAnnotation(z.id, { x: z.x + dx, y: z.y + dy })
+                        this._invalidateLinkCachesForAnnotation(z.id)
+                    }
+                }
+                const updates: { id: string; x: number; y: number }[] = []
+                for (const nodeId of nodeIds) {
                     const node = this._nodeMap.get(nodeId)
-                    if (node) { this.svc.moveNode(nodeId, node.x + dx, node.y + dy) }
+                    if (node) { updates.push({ id: nodeId, x: node.x + dx, y: node.y + dy }) }
+                }
+                if (updates.length) {
+                    this.svc.batchMoveNodes(updates)
+                    updates.forEach(u => this._invalidateLinkCachesForNode(u.id))
                 }
             }
             return
@@ -5358,6 +5471,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // A node dropped into / out of a zone joins / leaves it.
+        if (this._dragNode && this.dragCoords) {
+            this.svc.syncZoneMembership({ nodeIds: [this._dragNode.id] })
+        }
         this._dragNode = null
         this._dragAnnotation = null
         this._dragLinkId = null
@@ -5587,6 +5704,54 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         return `M${sx},${sy} L${outX},${sy} L${outX},${ty + (tgtEdge === 0 ? -margin : margin)} L${inX},${ty + (tgtEdge === 0 ? -margin : margin)} L${tx},${ty}`
     }
 
+    /** Bounding box of a link end (node or shape). */
+    private _linkEndBox (nodeId: string, annotationId?: string): { x: number; y: number; w: number; h: number } | null {
+        if (annotationId) {
+            const a = this._annotationMap.get(annotationId)
+            return a ? { x: a.x, y: a.y, w: a.width, h: a.height } : null
+        }
+        const n = this._nodeMap.get(nodeId)
+        return n ? { x: n.x, y: n.y, w: this.nodeW(n), h: this.nodeH(n) } : null
+    }
+
+    /**
+     * Elbow route between two boxes: leave the side facing the other end,
+     * jog once through the midpoint, enter the facing side. Picks a
+     * horizontal-first (H-V-H) or vertical-first (V-H-V) shape from which
+     * axis separates the centres more. A pinned shape anchor on either end
+     * replaces that end's side-midpoint. Returns the 4 polyline points.
+     */
+    private _orthogonalBoxPoints (link: TopologyLink): { x: number; y: number }[] | null {
+        const sb = this._linkEndBox(link.sourceNodeId, link.sourceAnnotationId)
+        const tb = this._linkEndBox(link.targetNodeId, link.targetAnnotationId)
+        if (!sb || !tb) { return null }
+        const scx = sb.x + sb.w / 2, scy = sb.y + sb.h / 2
+        const tcx = tb.x + tb.w / 2, tcy = tb.y + tb.h / 2
+        const horizontal = Math.abs(tcx - scx) >= Math.abs(tcy - scy)
+        let s: { x: number; y: number }, t: { x: number; y: number }
+        if (horizontal) {
+            const right = tcx >= scx
+            s = { x: right ? sb.x + sb.w : sb.x, y: scy }
+            t = { x: right ? tb.x : tb.x + tb.w, y: tcy }
+        } else {
+            const down = tcy >= scy
+            s = { x: scx, y: down ? sb.y + sb.h : sb.y }
+            t = { x: tcx, y: down ? tb.y : tb.y + tb.h }
+        }
+        if (link.sourceAnchorX != null) {
+            s = this._linkEndpoint(link.sourceNodeId, link.sourceAnnotationId, undefined, link.sourceAnchorX, link.sourceAnchorY) ?? s
+        }
+        if (link.targetAnchorX != null) {
+            t = this._linkEndpoint(link.targetNodeId, link.targetAnnotationId, undefined, link.targetAnchorX, link.targetAnchorY) ?? t
+        }
+        if (horizontal) {
+            const mx = (s.x + t.x) / 2
+            return [s, { x: mx, y: s.y }, { x: mx, y: t.y }, t]
+        }
+        const my = (s.y + t.y) / 2
+        return [s, { x: s.x, y: my }, { x: t.x, y: my }, t]
+    }
+
     /** Determine which edge an anchor fraction is on: 0=top, 1=right, 2=bottom, 3=left */
     private _anchorEdge (ax: number, ay: number): number {
         // Check if anchor is at an edge (within tolerance)
@@ -5647,9 +5812,15 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const sx = sp.x, sy = sp.y
         const tx = tp.x, ty = tp.y
 
-        // Orthogonal routing only when explicitly enabled
-        if (link.routing === 'orthogonal' && link.sourceAnchorX != null && link.targetAnchorX != null) {
-            return this._orthogonalPath(sx, sy, tx, ty, link)
+        // Orthogonal routing: anchor-aware router when both ends are pinned
+        // to shape anchors, otherwise a box-to-box router (node ↔ node,
+        // node ↔ shape). Previously node links silently ignored the toggle.
+        if (link.routing === 'orthogonal') {
+            if (link.sourceAnchorX != null && link.targetAnchorX != null) {
+                return this._orthogonalPath(sx, sy, tx, ty, link)
+            }
+            const pts = this._orthogonalBoxPoints(link)
+            if (pts) { return 'M' + pts.map(p => `${p.x},${p.y}`).join(' L') }
         }
 
         // Waypoint routing: polyline through intermediate points
@@ -5662,7 +5833,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const len = Math.sqrt(dx * dx + dy * dy) || 1
         const px = -dy / len, py = dx / len
 
-        if (this.linkStyleCurved) {
+        if (this._isCurved(link)) {
             const offset = this._linkOffset(link)
             const mx = (sx + tx) / 2 + px * offset
             const my = (sy + ty) / 2 + py * offset
@@ -5706,7 +5877,12 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const len = Math.sqrt(dx * dx + dy * dy) || 1
         const px = -dy / len, py = dx / len
 
-        if (this.linkStyleCurved) {
+        if (link.routing === 'orthogonal' && (link.sourceAnchorX == null || link.targetAnchorX == null)) {
+            const pts = this._orthogonalBoxPoints(link)
+            if (pts) { return { x: (pts[1].x + pts[2].x) / 2, y: (pts[1].y + pts[2].y) / 2 } }
+        }
+
+        if (this._isCurved(link)) {
             const offset = this._linkOffset(link)
             return {
                 x: (sx + tx) / 2 + px * offset * 0.5,
@@ -5936,18 +6112,23 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         for (const n of nodes) {
             if (n.x < minX) { minX = n.x }
             if (n.y < minY) { minY = n.y }
-            if (n.x + NODE_W > maxX) { maxX = n.x + NODE_W }
-            if (n.y + NODE_H > maxY) { maxY = n.y + NODE_H }
+            if (n.x + (n.width ?? NODE_W) > maxX) { maxX = n.x + (n.width ?? NODE_W) }
+            if (n.y + (n.height ?? NODE_H) > maxY) { maxY = n.y + (n.height ?? NODE_H) }
         }
-        const zone = this.svc.addRectangle(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2)
-        this.svc.updateAnnotation(zone.id, {
-            isZone: true,
-            zoneNodeIds: nodes.map(n => n.id),
-            fillColor: 'rgba(59, 130, 246, 0.06)',
-            strokeColor: '#3b82f6',
-            strokeWidth: 1,
-            opacity: 1,
-            label: 'Zone',
+        const zone = this.svc.transaction(() => {
+            const z = this.svc.addRectangle(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2)
+            this.svc.updateAnnotation(z.id, {
+                isZone: true,
+                zoneNodeIds: nodes.map(n => n.id),
+                fillColor: 'rgba(59, 130, 246, 0.06)',
+                strokeColor: '#3b82f6',
+                strokeWidth: 1,
+                opacity: 1,
+                label: 'Zone',
+            })
+            // A new zone drawn around existing zones' nodes is nested, not a
+            // replacement: membership is "every zone containing the centre".
+            return z
         })
         this.selectedShapeId = zone.id
         this.statusMsg = `Grouped ${nodes.length} nodes into zone`
@@ -10252,13 +10433,21 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     copyNodes (): void {
         this._clipboard = this.topology.nodes.filter(n => this.selectedNodeIds.has(n.id))
+        // Snapshot the links between the copied nodes now, so paste still
+        // works after the originals are deleted (cut-then-paste).
+        this._clipboardLinks = this.topology.links.filter(l =>
+            this.selectedNodeIds.has(l.sourceNodeId) && this.selectedNodeIds.has(l.targetNodeId))
         this.statusMsg = `Copied ${this._clipboard.length} node(s)`
         this.cdr.markForCheck()
     }
 
     pasteNodes (): void {
         if (!this._clipboard.length) { return }
-        const newIds = this._clipboard.map(n => this.svc.duplicateNode(n, 40, 40))
+        const newIds = this.svc.transaction(() => {
+            const created = this.svc.pasteNodes(this._clipboard, this._clipboardLinks, 40, 40)
+            this.svc.syncZoneMembership({ nodeIds: created })
+            return created
+        })
         this.selectedNodeIds = new Set(newIds)
         this.selectedLinkIds.clear()
         this._syncPrimarySelection()
@@ -12673,11 +12862,29 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this.cdr.markForCheck()
     }
 
-    ctxLinkToggleRouting (): void {
+    /** undefined = follow the canvas-wide Straight Links setting. */
+    ctxLinkSetRouting (routing: TopologyLink['routing']): void {
         if (!this.ctxLinkId) { return }
-        const link = this.topology.links.find(l => l.id === this.ctxLinkId)
-        const newRouting = link?.routing === 'orthogonal' ? 'straight' : 'orthogonal'
-        this.svc.updateLinkConfig(this.ctxLinkId, { routing: newRouting } as any)
+        this.svc.updateLinkConfig(this.ctxLinkId, { routing })
+        this.cdr.markForCheck()
+    }
+
+    // ── Stacking order (right-click → Bring to Front / Send to Back) ────────
+    // Acts on the whole selection when the right-clicked item is part of it.
+
+    ctxNodeOrder (where: 'front' | 'back'): void {
+        if (!this.ctxNodeId) { return }
+        const ids = this.selectedNodeIds.has(this.ctxNodeId) ? [...this.selectedNodeIds] : [this.ctxNodeId]
+        this.svc.reorderNodes(ids, where)
+        this.closeCtxMenu()
+        this.cdr.markForCheck()
+    }
+
+    ctxShapeOrder (where: 'front' | 'back'): void {
+        if (!this.ctxShapeId) { return }
+        const ids = this.selectedShapeIds.has(this.ctxShapeId) ? [...this.selectedShapeIds] : [this.ctxShapeId]
+        this.svc.reorderAnnotations(ids, where)
+        this.ctxShapeId = null
         this.cdr.markForCheck()
     }
 
@@ -12967,7 +13174,15 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     // ── Align / Distribute ─────────────────────────────────────────────────
 
+    /** One undo step for the whole align, and re-check zone membership. */
     alignNodes (dir: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
+        this.svc.transaction(() => {
+            this._alignNodes(dir)
+            this.svc.syncZoneMembership({ nodeIds: [...this.selectedNodeIds] })
+        })
+    }
+
+    private _alignNodes (dir: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
         const nodes = this.topology.nodes.filter(n => this.selectedNodeIds.has(n.id))
         if (nodes.length < 2) { return }
         const getW = (n: TopologyNode) => this.nodeW(n)
@@ -13005,6 +13220,13 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     distributeNodes (axis: 'h' | 'v'): void {
+        this.svc.transaction(() => {
+            this._distributeNodes(axis)
+            this.svc.syncZoneMembership({ nodeIds: [...this.selectedNodeIds] })
+        })
+    }
+
+    private _distributeNodes (axis: 'h' | 'v'): void {
         const nodes = this.topology.nodes.filter(n => this.selectedNodeIds.has(n.id))
         if (nodes.length < 3) { return }
         if (axis === 'h') {
@@ -13852,6 +14074,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     /** Called from onMouseUp host listener */
     private _handleShapeResizeEnd (): void {
+        // A resized zone captures/releases nodes by its new bounds.
+        if (this._resizingShape?.isZone) {
+            this.svc.syncZoneMembership({ zoneIds: [this._resizingShape.id] })
+        }
         this._resizingShape = null
     }
 
