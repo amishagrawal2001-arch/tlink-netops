@@ -6,6 +6,8 @@ import { TopologyNode, Topology } from '../api/interfaces'
 import { NetworkDiscoveryService, DiscoveredDevice, DiscoveredLink } from '../services/network-discovery.service'
 import { InventoryService } from '../services/inventory.service'
 import { isValidMgmtAddress } from '../services/address-validators'
+import { parseInventoryCsv, parseInventoryJson, mergeInventory, bulkEditInventory, ImportMode } from '../services/inventory-import'
+import { credentialStore } from '../services/credential-store'
 
 interface MappingEntry {
     hostname: string
@@ -204,6 +206,68 @@ export class DeviceMapperComponent implements OnInit {
         this._saveInventory()
         this.cdr.markForCheck()
     }
+    // ── Import mode + bulk edit of selected rows ───────────────────────────
+
+    /** 'add' keeps the old behaviour (existing devices skipped); 'upsert'
+     *  updates matching devices from non-empty cells. Remembered per app. */
+    importMode: ImportMode = 'add'
+
+    showBulkEdit = false
+    bulkEdit = { vendor: '', model: '', sshUsername: '', sshPassword: '', setVendor: false, setModel: false, setLogin: false, clearLogin: false }
+    bulkEditError = ''
+
+    setImportMode (m: ImportMode): void {
+        this.importMode = m
+        this._api?.prefSet?.('inventory-import-mode', m)
+        this.cdr.markForCheck()
+    }
+
+    openBulkEdit (): void {
+        this.bulkEdit = { vendor: '', model: '', sshUsername: '', sshPassword: '', setVendor: false, setModel: false, setLogin: false, clearLogin: false }
+        this.bulkEditError = ''
+        this.showBulkEdit = true
+        this.cdr.markForCheck()
+    }
+
+    /** Apply the bulk-edit form to every checkbox-selected inventory row. */
+    applyBulkEdit (): void {
+        const b = this.bulkEdit
+        if (!b.setVendor && !b.setModel && !b.setLogin && !b.clearLogin) {
+            this.bulkEditError = 'Tick at least one field to change'
+            this.cdr.markForCheck()
+            return
+        }
+        if (b.setLogin && !b.sshUsername.trim()) {
+            this.bulkEditError = 'Enter a username (or choose "Clear login")'
+            this.cdr.markForCheck()
+            return
+        }
+        const r = bulkEditInventory(this.discoveredDevices, this.selectedDeviceHosts, {
+            ...(b.setVendor ? { vendor: b.vendor.trim() } : {}),
+            ...(b.setModel ? { model: b.model.trim() } : {}),
+            ...(b.setLogin ? { sshUsername: b.sshUsername.trim(), ...(b.sshPassword ? { sshPassword: b.sshPassword } : {}) } : {}),
+            clearLogin: b.clearLogin,
+        })
+        this.discoveredDevices = r.devices
+        // Keep mapping entries' creds/vendor in step for already-mapped rows.
+        for (const d of this.discoveredDevices) {
+            if (!this.selectedDeviceHosts.has(this._key(d.hostname))) { continue }
+            for (const [, entry] of this.mappings) {
+                if (this._key(entry.hostname) !== this._key(d.hostname)) { continue }
+                entry.vendor = d.vendor ?? entry.vendor
+                entry.model = d.model ?? entry.model
+                entry.sshUsername = d.sshUsername
+                entry.sshPassword = d.sshPassword
+            }
+        }
+        this._invalidateFilterCache()
+        this._saveInventory()
+        void credentialStore.refreshInventory()
+        this.importSummary = `Bulk edit: ${r.changed} of ${this.selectedDeviceHosts.size} selected device(s) changed`
+        this.showBulkEdit = false
+        this.cdr.markForCheck()
+    }
+
     /** One-line summary of the most recent discovery — shown in the inventory
      *  tab's action bar so users see the device + link count immediately. */
     lastDiscoverySummary = ''
@@ -354,6 +418,8 @@ export class DeviceMapperComponent implements OnInit {
         }
         // Restore selection — only keep entries that still match a current
         // inventory device. Stale entries are silently dropped.
+        const savedMode = await this._api?.prefGet?.('inventory-import-mode')
+        if (savedMode === 'add' || savedMode === 'upsert') { this.importMode = savedMode }
         const savedSel = await this._api?.prefGet?.('device-inventory-selection')
         if (Array.isArray(savedSel)) {
             const validHosts = new Set(this.discoveredDevices.map(d => this._key(d.hostname)))
@@ -1173,15 +1239,21 @@ export class DeviceMapperComponent implements OnInit {
         reader.onload = () => {
             const content = reader.result as string
             try {
-                const summary = file.name.endsWith('.json')
-                    ? this._parseJsonDevices(content)
-                    : this._parseCsvDevices(content)
+                const rows = file.name.endsWith('.json')
+                    ? parseInventoryJson(content)
+                    : parseInventoryCsv(content)
+                const r = mergeInventory(this.discoveredDevices, rows, this.importMode, isValidMgmtAddress)
+                this.discoveredDevices = r.devices as ExtendedDevice[]
+                // IP changes on existing devices must follow through to mappings.
+                for (const c of r.ipChanges) { this._cascadeMgmtIpRename(c.oldIp, c.newIp) }
                 this._invalidateFilterCache()
                 this._saveInventory()
                 this.importSummary =
-                    `Import: +${summary.added} added` +
-                    (summary.skippedDup > 0 ? `, ${summary.skippedDup} skipped (duplicate of existing inventory)` : '') +
-                    (summary.skippedInvalid > 0 ? `, ${summary.skippedInvalid} skipped (invalid hostname/IP)` : '')
+                    `Import: +${r.added} added` +
+                    (this.importMode === 'upsert' ? `, ${r.updated} updated, ${r.unchanged} unchanged` : '') +
+                    (r.skippedDup > 0 ? `, ${r.skippedDup} skipped (${this.importMode === 'add' ? 'already in inventory — choose "Add + update existing" to update them' : 'repeated in file'})` : '') +
+                    (r.skippedInvalid > 0 ? `, ${r.skippedInvalid} skipped (invalid hostname/IP)` : '') +
+                    (r.conflicts.length ? `, ${r.conflicts.length} conflict(s): ${r.conflicts.slice(0, 3).join('; ')}${r.conflicts.length > 3 ? '…' : ''}` : '')
                 // Auto-match in MERGE mode so we don't blow away the user's
                 // manual mappings just because they imported new devices.
                 this.autoMatch('merge')
@@ -1192,126 +1264,6 @@ export class DeviceMapperComponent implements OnInit {
         }
         reader.readAsText(file)
         input.value = '' // reset so same file can be re-uploaded
-    }
-
-    /** Tries to add an incoming device, deduping by BOTH hostname AND mgmtIp.
-     *  Returns the bucket the row landed in so the import summary can count. */
-    private _ingestDevice (
-        d: { hostname: string; mgmtIp: string; vendor: string; model: string;
-             sshUsername: string; sshPassword: string },
-        existingHosts: Set<string>,
-        existingIps: Set<string>,
-    ): 'added' | 'skipped-dup' | 'skipped-invalid' {
-        const hostname = (d.hostname || '').trim()
-        const mgmtIp   = (d.mgmtIp   || '').trim()
-        // Need at least one of hostname/IP to identify the row.
-        if (!hostname && !mgmtIp) { return 'skipped-invalid' }
-        // Validate the IP up-front — bogus values stop downstream discovery.
-        if (mgmtIp && !isValidMgmtAddress(mgmtIp)) { return 'skipped-invalid' }
-
-        const hostK = this._key(hostname)
-        const ipK   = mgmtIp.toLowerCase()
-        if ((hostK && existingHosts.has(hostK)) || (ipK && existingIps.has(ipK))) {
-            return 'skipped-dup'
-        }
-        this.discoveredDevices.push({
-            hostname, mgmtIp,
-            vendor: (d.vendor || '').trim(),
-            model:  (d.model  || '').trim(),
-            interfaces: [],
-            sshUsername: d.sshUsername || '',
-            sshPassword: d.sshPassword || '',
-        })
-        if (hostK) { existingHosts.add(hostK) }
-        if (ipK)   { existingIps.add(ipK) }
-        return 'added'
-    }
-
-    private _parseJsonDevices (content: string): { added: number; skippedDup: number; skippedInvalid: number } {
-        const data = JSON.parse(content)
-        const devices = Array.isArray(data) ? data : data.devices ?? data.hosts ?? [data]
-        const existingHosts = new Set(this.discoveredDevices.map(d => this._key(d.hostname)))
-        const existingIps   = new Set(this.discoveredDevices.map(d => (d.mgmtIp || '').toLowerCase()))
-        let added = 0, skippedDup = 0, skippedInvalid = 0
-        for (const d of devices) {
-            const result = this._ingestDevice({
-                hostname:    d.hostname ?? d.name ?? d.host ?? '',
-                mgmtIp:      d.mgmtIp   ?? d.ip ?? d.management_ip ?? d.address ?? '',
-                vendor:      d.vendor   ?? d.platform ?? d.os ?? '',
-                model:       d.model    ?? d.hardware ?? '',
-                sshUsername: d.sshUsername ?? d.ssh_username ?? d.username ?? '',
-                sshPassword: d.sshPassword ?? d.ssh_password ?? d.password ?? '',
-            }, existingHosts, existingIps)
-            if (result === 'added')           { added++ }
-            else if (result === 'skipped-dup') { skippedDup++ }
-            else                                { skippedInvalid++ }
-        }
-        return { added, skippedDup, skippedInvalid }
-    }
-
-    /** RFC-4180 quote-aware CSV row splitter. Handles fields like
-     *  "Spine-1, rack 5", embedded "" escapes, and bare un-quoted fields.
-     *  Drops the surrounding quotes after split. */
-    private _splitCsvRow (line: string): string[] {
-        const out: string[] = []
-        let cur = ''
-        let inQuotes = false
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i]
-            if (inQuotes) {
-                if (ch === '"') {
-                    if (line[i + 1] === '"') { cur += '"'; i++ }   // escaped quote
-                    else                      { inQuotes = false }
-                } else {
-                    cur += ch
-                }
-            } else {
-                if (ch === ',')      { out.push(cur); cur = '' }
-                else if (ch === '"' && cur === '') { inQuotes = true }
-                else                  { cur += ch }
-            }
-        }
-        out.push(cur)
-        return out.map(s => s.trim())
-    }
-
-    private _parseCsvDevices (content: string): { added: number; skippedDup: number; skippedInvalid: number } {
-        const lines = content.split(/\r?\n/).map(l => l.trim()).filter(l => l)
-        if (lines.length < 2) { return { added: 0, skippedDup: 0, skippedInvalid: 0 } }
-
-        // Quote-aware parse so commas inside quoted fields don't shift columns.
-        const header = this._splitCsvRow(lines[0]).map(h => h.toLowerCase())
-        const hostIdx = header.findIndex(h => h === 'hostname') >= 0
-            ? header.findIndex(h => h === 'hostname')
-            : header.findIndex(h => h.includes('hostname') || h === 'name' || h === 'host' || h === 'device_name')
-        const ipIdx = header.findIndex(h => h === 'mgmtip' || h === 'mgmt_ip' || h === 'management_ip') >= 0
-            ? header.findIndex(h => h === 'mgmtip' || h === 'mgmt_ip' || h === 'management_ip')
-            : header.findIndex(h => h === 'ip' || h === 'address' || h === 'ip_address')
-        const vendorIdx = header.findIndex(h => h === 'vendor' || h === 'platform' || h === 'manufacturer')
-        const modelIdx = header.findIndex(h => h === 'model' || h === 'hardware' || h === 'device_type')
-        const sshUserIdx = header.findIndex(h => h === 'sshusername' || h === 'ssh_username' || h === 'username')
-        const sshPassIdx = header.findIndex(h => h === 'sshpassword' || h === 'ssh_password' || h === 'password')
-
-        const existingHosts = new Set(this.discoveredDevices.map(d => this._key(d.hostname)))
-        const existingIps   = new Set(this.discoveredDevices.map(d => (d.mgmtIp || '').toLowerCase()))
-        let added = 0, skippedDup = 0, skippedInvalid = 0
-
-        for (let i = 1; i < lines.length; i++) {
-            const cols = this._splitCsvRow(lines[i])
-            if (!cols.length || !cols.some(c => c)) { continue }
-            const result = this._ingestDevice({
-                hostname:    hostIdx    >= 0 ? cols[hostIdx]    ?? '' : cols[0] ?? '',
-                mgmtIp:      ipIdx      >= 0 ? cols[ipIdx]      ?? '' : cols[1] ?? '',
-                vendor:      vendorIdx  >= 0 ? cols[vendorIdx]  ?? '' : '',
-                model:       modelIdx   >= 0 ? cols[modelIdx]   ?? '' : '',
-                sshUsername: sshUserIdx >= 0 ? cols[sshUserIdx] ?? '' : '',
-                sshPassword: sshPassIdx >= 0 ? cols[sshPassIdx] ?? '' : '',
-            }, existingHosts, existingIps)
-            if (result === 'added')            { added++ }
-            else if (result === 'skipped-dup') { skippedDup++ }
-            else                                { skippedInvalid++ }
-        }
-        return { added, skippedDup, skippedInvalid }
     }
 
     /** Dismiss the import summary banner. */

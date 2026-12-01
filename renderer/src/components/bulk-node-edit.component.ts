@@ -6,6 +6,7 @@ import { Subscription } from 'rxjs'
 import { NodeRole, NODE_ROLE_META, TopologyNode } from '../api/interfaces'
 import { TopologyService } from '../services/topology.service'
 import { credentialStore, nodeCreds } from '../services/credential-store'
+import { RenameOrder, RenamePlan, planRename } from '../services/bulk-rename'
 
 /** Plain (non-sequenced) fields the dialog can set on many nodes at once. */
 type FieldKey =
@@ -63,6 +64,18 @@ export class BulkNodeEditComponent implements OnInit, OnDestroy {
     mgmtMode: 'keep' | 'sequence' | 'clear' = 'keep'
     mgmtStart = ''
     mgmtPrefixLen = ''
+
+    // Hostname rename (pattern or find/replace) — see bulk-rename.ts
+    renameMode: 'none' | 'pattern' | 'replace' = 'none'
+    renamePattern = ''
+    renameStart = '1'
+    renameStep = '1'
+    renameOrder: RenameOrder = 'name'
+    renameFind = ''
+    renameReplace = ''
+    renameRegex = false
+    renameCase = false
+
     error = ''
     private _sub?: Subscription
 
@@ -137,6 +150,31 @@ export class BulkNodeEditComponent implements OnInit, OnDestroy {
 
     get changeCount (): number {
         return this.touched.size + (this.asnMode !== 'keep' ? 1 : 0) + (this.mgmtMode !== 'keep' ? 1 : 0)
+            + (this.renameMode !== 'none' ? 1 : 0)
+    }
+
+    /** Live old → new hostname preview (null when rename is off). */
+    get renamePlan (): RenamePlan | null {
+        if (this.renameMode === 'none') { return null }
+        return planRename(this.nodes, this.svc.topology.nodes, {
+            mode: this.renameMode,
+            pattern: this.renamePattern,
+            start: Number(this.renameStart),
+            step: Number(this.renameStep),
+            order: this.renameOrder,
+            find: this.renameFind,
+            replaceWith: this.renameReplace,
+            regex: this.renameRegex,
+            caseSensitive: this.renameCase,
+        })
+    }
+
+    /** Devices mapped to inventory by hostname lose that link when renamed. */
+    get renameBreaksMapping (): number {
+        const plan = this.renamePlan
+        if (!plan) { return 0 }
+        const changed = new Set(plan.rows.filter(r => r.next !== r.old).map(r => r.id))
+        return this.nodes.filter(n => changed.has(n.id) && n.mapped && n.mappedBy === 'hostname').length
     }
 
     /** Build per-node patches; returns null (and sets `error`) when invalid. */
@@ -188,8 +226,18 @@ export class BulkNodeEditComponent implements OnInit, OnDestroy {
             }
         }
 
+        let newLabels: Map<string, string> | null = null
+        const plan = this.renamePlan
+        if (plan) {
+            if (plan.error) { this.error = plan.error; return null }
+            if (plan.conflicts) { this.error = `${plan.conflicts} rename conflict(s) — see the preview`; return null }
+            newLabels = new Map(plan.rows.filter(r => r.next !== r.old).map(r => [r.id, r.next]))
+        }
+
         return nodes.map((n, i) => {
             const changes: Partial<TopologyNode> = { ...base }
+            const label = newLabels?.get(n.id)
+            if (label) { changes.label = label }
             if (this.asnMode === 'same') { changes.asn = asnStart }
             if (this.asnMode === 'sequence') { changes.asn = asnStart + i }
             if (this.mgmtMode === 'sequence') { changes.mgmtIp = intToIp(ipStart + i) + suffix }
@@ -217,6 +265,7 @@ export class BulkNodeEditComponent implements OnInit, OnDestroy {
         if (!this.changeCount) { this.closed.emit(); return }
         const keys = new Set<string>([...this.touched])
         if (this.asnMode !== 'keep') { keys.add('asn') }
+        if (this.renameMode !== 'none') { keys.add('hostname') }
         const regen = [...keys].some(k => !NO_REGEN.has(k))
         this.svc.updateNodes(updates, regen)
         this.applied.emit(`Updated ${updates.length} device(s): ${[...keys, ...(this.mgmtMode !== 'keep' ? ['mgmtIp'] : [])].join(', ')}`)

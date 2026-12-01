@@ -36,6 +36,8 @@ import { WorkflowService } from '../services/workflow.service'
 import { PushHistoryService } from '../services/push-history.service'
 import { PushStatusService } from '../services/push-status.service'
 import { credentialStore, nodeCreds } from '../services/credential-store'
+import { NodeQuery, queryNodes, similarQuery } from '../services/node-query'
+import type { SelectMatchingResult } from './select-matching.component'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -4811,6 +4813,14 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // Ctrl+Shift+F → select devices by attribute
+        if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            this.openSelectMatching()
+            return
+        }
+
         // Ctrl+Shift+E → edit all selected devices together
         if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'e') {
             if (this._isTextInputTarget(ev.target)) { return }
@@ -7606,6 +7616,45 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         }
         this.bulkEditNodeIds = [...this.selectedNodeIds]
         this.cdr.markForCheck()
+    }
+
+    // ── Select Matching / Select Similar ────────────────────────────────────
+
+    showSelectMatching = false
+    selectMatchingSeed: NodeQuery | null = null
+
+    openSelectMatching (seed: NodeQuery | null = null): void {
+        if (!this.topology.nodes.length) { return }
+        this.selectMatchingSeed = seed
+        this.showSelectMatching = true
+        this.cdr.markForCheck()
+    }
+
+    applySelectMatching (r: SelectMatchingResult): void {
+        if (r.mode === 'replace') {
+            this.selectedNodeIds = new Set(r.ids)
+            this.selectedLinkIds.clear()
+            this.selectedShapeIds.clear()
+        } else if (r.mode === 'add') {
+            for (const id of r.ids) { this.selectedNodeIds.add(id) }
+        } else {
+            for (const id of r.ids) { this.selectedNodeIds.delete(id) }
+        }
+        this._syncPrimarySelection()
+        this.showSelectMatching = false
+        this.statusMsg = `${this._selectionStatus()} — Ctrl+Shift+E to edit them together`
+        this.cdr.markForCheck()
+    }
+
+    /** Right-click ▸ Select Similar: same role + vendor + type as this node.
+     *  With `refine`, opens Select Matching pre-filled with that query. */
+    ctxSelectSimilar (nodeId: string, refine = false): void {
+        const seed = this.topology.nodes.find(n => n.id === nodeId)
+        this.closeCtxMenu()
+        if (!seed) { return }
+        const q = similarQuery(seed)
+        if (refine) { this.openSelectMatching(q); return }
+        this.applySelectMatching({ ids: queryNodes(this.topology.nodes, q).nodes.map(n => n.id), mode: 'replace' })
     }
 
     /** Device Mapper may have changed the saved inventory — refresh the

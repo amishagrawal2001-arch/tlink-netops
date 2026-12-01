@@ -195,6 +195,10 @@
           span.mi-icon □
           span.mi-label Select All
           span.mi-shortcut Ctrl+A
+        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='openSelectMatching(); closeMenus()')
+          span.mi-icon ⊙
+          span.mi-label Select Matching…
+          span.mi-shortcut Ctrl+Shift+F
         .menu-sep
         button.menu-item(type='button', [class.menu-item-checked]='linkModeActive', (click)='toggleLinkMode(); closeMenus()')
           span.mi-check {{ linkModeActive ? '✓' : '' }}
@@ -2246,6 +2250,12 @@
           .ctx-sub-header Topology
           button.ctx-item(type='button', (click)='ctxStartLink($event, ctxNodeId!)') Add Link
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxRename(ctxNodeId!)') Rename
+          button.ctx-item(
+            type='button',
+            title='Select every device with the same role, vendor and type',
+            (click)='$event.stopPropagation(); ctxSelectSimilar(ctxNodeId!)'
+          ) Select Similar
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSelectSimilar(ctxNodeId!, true)') Select Matching…
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("front")') Bring to Front
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("back")') Send to Back
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSimulateFailure(ctxNodeId!)')
@@ -5131,6 +5141,14 @@
     [nodeIds]='bulkEditNodeIds',
     (applied)='statusMsg = $event',
     (closed)='bulkEditNodeIds = null; cdr.markForCheck()'
+  )
+  select-matching(
+    *ngIf='showSelectMatching',
+    [nodes]='topology.nodes',
+    [annotations]='topology.annotations || []',
+    [initial]='selectMatchingSeed',
+    (selected)='applySelectMatching($event)',
+    (closed)='showSelectMatching = false; cdr.markForCheck()'
   )
   credential-profiles(
     *ngIf='showCredentialProfiles',

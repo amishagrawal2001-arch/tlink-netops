@@ -43,6 +43,13 @@
         (change)='onFileUpload($event)',
         style='display:none'
       )
+      select.mapper-import-mode(
+        [ngModel]='importMode',
+        (ngModelChange)='setImportMode($event)',
+        title='What Upload does with rows that match a device already in the inventory (same hostname or mgmt IP)'
+      )
+        option(value='add') Import: add new only
+        option(value='upsert') Import: add + update existing
       button.mapper-btn(
         type='button',
         (click)='addManualDevice()'
@@ -433,6 +440,12 @@
           | {{ selectedDeviceHosts.size }} of {{ discoveredDevices.length }} selected ✕
         //- Bulk-delete the checkbox-selected devices (and their LLDP links).
         //- Tip: use the search filter + select-all to delete by pattern in one click.
+        button.mapper-btn(
+          *ngIf='activeTab === "inventory" && selectedDeviceHosts.size > 0',
+          type='button',
+          title='Set vendor, model or login on every selected device',
+          (click)='openBulkEdit()'
+        ) ✎ Edit Selected ({{ selectedDeviceHosts.size }})
         button.mapper-btn.mapper-btn-delete-sel(
           *ngIf='activeTab === "inventory" && selectedDeviceHosts.size > 0',
           type='button',
@@ -492,3 +505,29 @@
           [disabled]='!mappings.size',
           (click)='applyAndPush()'
         ) Apply &amp; Push Configs
+
+//- ── Bulk edit selected inventory rows ───────────────────────────────────
+.mapper-bulk-overlay(*ngIf='showBulkEdit', (click)='showBulkEdit = false')
+  .mapper-bulk-dialog((click)='$event.stopPropagation()')
+    .mapper-bulk-title Edit {{ selectedDeviceHosts.size }} selected device(s)
+    .mapper-bulk-sub Ticked fields are written to every selected row; unticked fields stay as they are.
+    label.mapper-bulk-row
+      input(type='checkbox', [(ngModel)]='bulkEdit.setVendor')
+      span Vendor
+      input.mapper-bulk-input(type='text', [(ngModel)]='bulkEdit.vendor', [disabled]='!bulkEdit.setVendor', placeholder='e.g. juniper')
+    label.mapper-bulk-row
+      input(type='checkbox', [(ngModel)]='bulkEdit.setModel')
+      span Model
+      input.mapper-bulk-input(type='text', [(ngModel)]='bulkEdit.model', [disabled]='!bulkEdit.setModel', placeholder='e.g. QFX5120-48Y')
+    label.mapper-bulk-row
+      input(type='checkbox', [(ngModel)]='bulkEdit.setLogin', (ngModelChange)='$event && (bulkEdit.clearLogin = false)')
+      span Login
+      input.mapper-bulk-input(type='text', [(ngModel)]='bulkEdit.sshUsername', [disabled]='!bulkEdit.setLogin', placeholder='username', autocomplete='off')
+      input.mapper-bulk-input(type='password', [(ngModel)]='bulkEdit.sshPassword', [disabled]='!bulkEdit.setLogin', placeholder='password (blank = keep)', autocomplete='new-password')
+    label.mapper-bulk-row
+      input(type='checkbox', [(ngModel)]='bulkEdit.clearLogin', (ngModelChange)='$event && (bulkEdit.setLogin = false)')
+      span Clear login — use credential profiles / default instead
+    .mapper-bulk-error(*ngIf='bulkEditError') {{ bulkEditError }}
+    .mapper-bulk-actions
+      button.mapper-btn(type='button', (click)='showBulkEdit = false') Cancel
+      button.mapper-btn.mapper-btn-apply(type='button', (click)='applyBulkEdit()') Apply

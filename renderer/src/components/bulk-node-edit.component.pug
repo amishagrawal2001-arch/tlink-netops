@@ -26,6 +26,68 @@ mixin selectField(key, label)
       button.bd-close(type='button', (click)='close()') ✕
 
     .bd-body
+      .bd-section-title Hostnames
+      .bd-grid
+        label.bd-field
+          span.bd-label Rename
+          select.bd-input([(ngModel)]='renameMode')
+            option(value='none') Leave names unchanged
+            option(value='pattern') Pattern with numbering
+            option(value='replace') Find and replace
+        ng-container(*ngIf='renameMode === "pattern"')
+          label.bd-field
+            span.bd-label Pattern
+            input.bd-input(type='text', [(ngModel)]='renamePattern', placeholder='dc1-{role}-{n:2}')
+          label.bd-field
+            span.bd-label Number in order of
+            select.bd-input([(ngModel)]='renameOrder')
+              option(value='name') Current name (natural sort)
+              option(value='position') Position on canvas (rows, left → right)
+          .bd-inline
+            label.bd-field
+              span.bd-label Start
+              input.bd-input(type='text', [(ngModel)]='renameStart', style='width:70px')
+            label.bd-field
+              span.bd-label Step
+              input.bd-input(type='text', [(ngModel)]='renameStep', style='width:70px')
+        ng-container(*ngIf='renameMode === "replace"')
+          label.bd-field
+            span.bd-label Find
+            input.bd-input(type='text', [(ngModel)]='renameFind', placeholder='e.g. dc1-')
+          label.bd-field
+            span.bd-label Replace with
+            input.bd-input(type='text', [(ngModel)]='renameReplace', placeholder='e.g. dc2-  (regex: $1 works)')
+          .bd-inline
+            label.bd-check
+              input(type='checkbox', [(ngModel)]='renameRegex')
+              | Regex
+            label.bd-check
+              input(type='checkbox', [(ngModel)]='renameCase')
+              | Match case
+      .bd-hint(*ngIf='renameMode === "pattern"')
+        | Tokens: {n} number · {n:3} zero-padded · {old} current name · {role} · {vendor}
+      ng-container(*ngIf='renamePlan as plan')
+        .bd-error(*ngIf='plan.error') {{ plan.error }}
+        ng-container(*ngIf='!plan.error')
+          .bd-hint
+            | {{ plan.changed }} name(s) change
+            ng-container(*ngIf='plan.conflicts') , {{ plan.conflicts }} conflict(s) block the rename
+          .bd-hint(*ngIf='renameBreaksMapping')
+            | ⚠ {{ renameBreaksMapping }} device(s) are mapped to inventory by hostname — re-run Device Mapper ▸ Auto-match after renaming.
+          table.bd-rename-table
+            tr(
+              *ngFor='let r of plan.rows.slice(0, 12)',
+              [class.conflict]='!!r.conflict',
+              [class.same]='r.next === r.old && !r.conflict'
+            )
+              td.old {{ r.old }}
+              td.arrow →
+              td
+                | {{ r.next || '(empty)' }}
+                span.warn(*ngIf='r.warning')  ⚠ {{ r.warning }}
+                span(*ngIf='r.conflict')  — {{ r.conflict }}
+            tr(*ngIf='plan.rows.length > 12')
+              td.old(colspan='3') … {{ plan.rows.length - 12 }} more
       .bd-section-title Device
       .bd-grid
         +textField('vendor', 'Vendor', 'e.g. Juniper')

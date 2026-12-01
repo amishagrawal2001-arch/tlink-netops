@@ -1,0 +1,79 @@
+.bd-overlay((click)='close()')
+  .bd-dialog((click)='$event.stopPropagation()')
+    .bd-header
+      h3.bd-title
+        | Select Matching Devices
+        span.bd-subtitle Pick devices by name, role, vendor and more — then edit, push or rename them together
+      button.bd-close(type='button', (click)='close()') ✕
+
+    .bd-body
+      label.bd-field
+        span.bd-label Name
+        input.bd-input(
+          type='text',
+          [(ngModel)]='name',
+          placeholder='dc1-leaf-*, spine-?   or   /^dc[12]-leaf-\\d+$/i',
+          autofocus
+        )
+      .bd-error(*ngIf='result.error') {{ result.error }}
+
+      .bd-section-title Role
+      .bd-chips
+        button.bd-chip(
+          type='button',
+          *ngFor='let o of roleOptions',
+          [class.on]='roles.has(o.value)',
+          (click)='toggle(roles, o.value)'
+        ) {{ o.value }} · {{ o.count }}
+
+      .bd-section-title Vendor
+      .bd-chips
+        button.bd-chip(
+          type='button',
+          *ngFor='let o of vendorOptions',
+          [class.on]='vendors.has(o.value)',
+          (click)='toggle(vendors, o.value)'
+        ) {{ o.value || '(none)' }} · {{ o.count }}
+
+      .bd-section-title Type
+      .bd-chips
+        button.bd-chip(
+          type='button',
+          *ngFor='let o of typeOptions',
+          [class.on]='types.has(o.value)',
+          (click)='toggle(types, o.value)'
+        ) {{ typeMeta[o.value]?.label || o.value }} · {{ o.count }}
+
+      .bd-grid
+        label.bd-field
+          span.bd-label Model contains
+          input.bd-input(type='text', [(ngModel)]='model', placeholder='e.g. QFX5120')
+        label.bd-field
+          span.bd-label Inside zone
+          select.bd-input([(ngModel)]='zoneId')
+            option(value='') Any
+            option(*ngFor='let z of zones', [value]='z.id') {{ z.label || 'Zone' }} ({{ z.zoneNodeIds?.length || 0 }})
+        label.bd-field
+          span.bd-label SSH login
+          select.bd-input([(ngModel)]='login')
+            option(value='any') Any
+            option(value='missing') Missing (no usable login)
+            option(value='present') Has a login
+        label.bd-field
+          span.bd-label Mgmt IP
+          select.bd-input([(ngModel)]='mgmtIp')
+            option(value='any') Any
+            option(value='missing') Missing
+            option(value='present') Set
+
+      .bd-applies(*ngIf='!result.error')
+        strong {{ result.nodes.length }}
+        |  of {{ nodes.length }} devices match
+        div.bd-hint(*ngIf='result.nodes.length') {{ preview }}
+
+    .bd-footer
+      button.bd-btn(type='button', (click)='clear()') Clear filters
+      .bd-spacer
+      button.bd-btn(type='button', [disabled]='!!result.error || !result.nodes.length', (click)='apply("remove")', title='Remove matches from the current selection') − Remove
+      button.bd-btn(type='button', [disabled]='!!result.error || !result.nodes.length', (click)='apply("add")', title='Add matches to the current selection') + Add
+      button.bd-btn.bd-primary(type='button', [disabled]='!!result.error || !result.nodes.length', (click)='apply("replace")') Select {{ result.nodes.length }}

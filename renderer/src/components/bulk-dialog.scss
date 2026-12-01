@@ -213,3 +213,44 @@
   &.bd-danger { color: #ef4444; border-color: rgba(239, 68, 68, 0.4); }
   &.bd-add { margin-top: 6px; }
 }
+
+// Filter chips (Select Matching)
+.bd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bd-chip {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border, #333);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  &:hover { background: rgba(255, 255, 255, 0.08); }
+  &.on { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6); color: #fff; }
+}
+
+// Rename preview table (Bulk Edit)
+.bd-rename-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 6px;
+  td { padding: 3px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+  .old { color: var(--text-muted); }
+  .arrow { color: var(--text-muted); width: 16px; }
+  .conflict td { color: #ef4444; }
+  .warn { color: #f59e0b; font-size: 11px; }
+  .same { opacity: 0.5; }
+}
+
+.bd-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
