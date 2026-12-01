@@ -100,8 +100,16 @@ describe('E2E — CRB fabric: topology → service profile → config', () => {
         expect(cfg).toMatch(/set interfaces irb unit 200 family inet address/)
         // IRB NOT on infrastructure VLAN 999
         expect(cfg).not.toMatch(/set interfaces irb unit 999 family inet address/)
-        // EVPN overlay BGP group
-        expect(cfg).toContain('set protocols evpn encapsulation vxlan')
+        // EVPN overlay BGP group peering to the leaf VTEPs
+        expect(cfg).toContain('set protocols bgp group OVERLAY family evpn signaling')
+        expect(cfg).toContain('set protocols bgp group OVERLAY local-address 10.0.0.1')
+        for (const lb of leafLoopbacks) {
+            expect(cfg).toContain(`set protocols bgp group OVERLAY neighbor ${lb}`)
+        }
+        // Junos is MAC-VRF-only: legacy global default-switch VXLAN stanzas
+        // must not be emitted (they live inside each MAC-VRF instance).
+        expect(cfg).not.toContain('set protocols evpn encapsulation vxlan')
+        expect(cfg).not.toContain('set switch-options vtep-source-interface')
     })
 
     it('Leaf-1 config has VLANs + VNI but NO IRB (CRB leaf is L2-only)', () => {
