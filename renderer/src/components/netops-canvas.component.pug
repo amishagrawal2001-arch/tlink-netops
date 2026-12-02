@@ -227,6 +227,10 @@
         button.menu-item(type='button', (click)='resetView(); closeMenus()')
           span.mi-icon ⊕
           span.mi-label Fit / Reset View
+        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='openTableView(); closeMenus()')
+          span.mi-icon ▦
+          span.mi-label Table View…
+          span.mi-shortcut Ctrl+Shift+T
 
         //- ── Labels (what's drawn on nodes/links) ──────────────────────
         .menu-item-divider
@@ -2256,6 +2260,7 @@
             (click)='$event.stopPropagation(); ctxSelectSimilar(ctxNodeId!)'
           ) Select Similar
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSelectSimilar(ctxNodeId!, true)') Select Matching…
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxEditInterfacesInTable(ctxNodeId!)') Edit Interfaces in Table…
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("front")') Bring to Front
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("back")') Send to Back
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSimulateFailure(ctxNodeId!)')
@@ -5141,6 +5146,14 @@
     [nodeIds]='bulkEditNodeIds',
     (applied)='statusMsg = $event',
     (closed)='bulkEditNodeIds = null; cdr.markForCheck()'
+  )
+  topology-table(
+    *ngIf='showTableView',
+    [entity]='tableViewEntity',
+    [selectedNodeIds]='tableViewSelection',
+    [onlySelected]='tableViewOnlySelected',
+    (selectOnCanvas)='applyTableSelection($event)',
+    (closed)='showTableView = false; cdr.markForCheck()'
   )
   select-matching(
     *ngIf='showSelectMatching',

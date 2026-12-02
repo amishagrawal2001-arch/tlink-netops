@@ -14,6 +14,7 @@ import {
 import { buildVendorStartupConfig, VendorConfigContext, BgpNeighbor, OspfInterface, IsisInterface } from './vendor-config-builder'
 import { renderStagingConfig, mergeStaging } from './vendor-staging-builder'
 import { encryptTopologySecrets, decryptTopologySecrets, getSecretsBridge } from './topology-secrets'
+import { TableEditPlan, applyTablePlan } from './table-model'
 import {
     normIp, ipToInt, intToIp, expandIPv6, formatIPv6WithOffset, parseBaseCidr,
     normText, keepOrIncoming, parseHostCidr,
@@ -167,6 +168,20 @@ export class TopologyService {
             }),
         })
         if (regen) { this._regenerateConfigs() }
+    }
+
+    /**
+     * Table view: apply a validated batch of node / port / link cell edits
+     * as ONE undo step. Configs regenerate once when anything a device
+     * config reads (node or port fields) changed; link-only edits
+     * (bandwidth, notes, state…) skip the regen.
+     */
+    applyTableEdits (plan: TableEditPlan): void {
+        if (!plan.changed) { return }
+        this.transaction(() => {
+            this._patch(applyTablePlan(this.topology, plan))
+            if (plan.nodes.size || plan.ports.size) { this._regenerateConfigs() }
+        })
     }
 
     /** Dry-run: compute mapping without applying changes */

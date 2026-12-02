@@ -38,6 +38,8 @@ import { PushStatusService } from '../services/push-status.service'
 import { credentialStore, nodeCreds } from '../services/credential-store'
 import { NodeQuery, queryNodes, similarQuery } from '../services/node-query'
 import type { SelectMatchingResult } from './select-matching.component'
+import type { TableCanvasSelection } from './topology-table.component'
+import type { TableEntity } from '../services/table-model'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -4813,6 +4815,14 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // Ctrl+Shift+T → spreadsheet view of devices / interfaces / links
+        if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 't') {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            this.openTableView()
+            return
+        }
+
         // Ctrl+Shift+F → select devices by attribute
         if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') {
             if (this._isTextInputTarget(ev.target)) { return }
@@ -7643,6 +7653,42 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this._syncPrimarySelection()
         this.showSelectMatching = false
         this.statusMsg = `${this._selectionStatus()} — Ctrl+Shift+E to edit them together`
+        this.cdr.markForCheck()
+    }
+
+    // ── Table View ──────────────────────────────────────────────────────────
+
+    showTableView = false
+    tableViewEntity: TableEntity = 'nodes'
+    tableViewSelection: string[] = []
+    tableViewOnlySelected = false
+
+    openTableView (entity: TableEntity = 'nodes', nodeIds?: string[]): void {
+        if (!this.topology.nodes.length) { return }
+        this.tableViewEntity = entity
+        this.tableViewSelection = nodeIds ?? [...this.selectedNodeIds]
+        this.tableViewOnlySelected = !!nodeIds
+        this.showTableView = true
+        this.cdr.markForCheck()
+    }
+
+    /** Table ▸ Select on canvas: close the table and select those rows. */
+    applyTableSelection (sel: TableCanvasSelection): void {
+        this.selectedNodeIds = new Set(sel.nodeIds)
+        this.selectedLinkIds = new Set(sel.linkIds)
+        this.selectedShapeIds.clear()
+        this._syncPrimarySelection()
+        this.showTableView = false
+        this.statusMsg = this._selectionStatus()
+        this.cdr.markForCheck()
+    }
+
+    /** Right-click ▸ Edit Interfaces in Table (this device, or the whole
+     *  selection when the clicked device is part of it). */
+    ctxEditInterfacesInTable (nodeId: string): void {
+        this.closeCtxMenu()
+        const ids = this.selectedNodeIds.has(nodeId) ? [...this.selectedNodeIds] : [nodeId]
+        this.openTableView('ports', ids)
         this.cdr.markForCheck()
     }
 

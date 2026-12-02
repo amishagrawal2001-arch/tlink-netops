@@ -31,6 +31,7 @@ import { BulkPortOpsComponent }     from './components/bulk-port-ops.component'
 import { BulkNodeEditComponent }    from './components/bulk-node-edit.component'
 import { CredentialProfilesComponent } from './components/credential-profiles.component'
 import { SelectMatchingComponent }  from './components/select-matching.component'
+import { TopologyTableComponent }   from './components/topology-table.component'
 import { DeviceStagingComponent }   from './components/device-staging.component'
 import { SafeHtmlPipe }             from './pipes/safe-html.pipe'
 import { TabManagerService }       from './services/tab-manager.service'
@@ -72,6 +73,7 @@ import { TAB_MANAGER }             from './api/tokens'
         BulkNodeEditComponent,
         CredentialProfilesComponent,
         SelectMatchingComponent,
+        TopologyTableComponent,
         DeviceStagingComponent,
         SafeHtmlPipe,
     ],

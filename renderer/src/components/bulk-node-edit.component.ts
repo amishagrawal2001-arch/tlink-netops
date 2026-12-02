@@ -67,6 +67,7 @@ export class BulkNodeEditComponent implements OnInit, OnDestroy {
 
     // Hostname rename (pattern or find/replace) — see bulk-rename.ts
     renameMode: 'none' | 'pattern' | 'replace' = 'none'
+    readonly tokenHelp = 'Tokens: {n} number · {n:3} zero-padded · {old} current name · {role} · {vendor}'
     renamePattern = ''
     renameStart = '1'
     renameStep = '1'

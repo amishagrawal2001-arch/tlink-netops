@@ -1,0 +1,89 @@
+.tt-overlay((keydown)='onRootKey($event)')
+  .tt-panel
+    .tt-header
+      .tt-tabs
+        button.tt-tab(type='button', [class.on]='entity === "nodes"', (click)='setEntity("nodes")') Devices · {{ counts.nodes }}
+        button.tt-tab(type='button', [class.on]='entity === "ports"', (click)='setEntity("ports")') Interfaces · {{ counts.ports }}
+        button.tt-tab(type='button', [class.on]='entity === "links"', (click)='setEntity("links")') Links · {{ counts.links }}
+      input.tt-filter(
+        type='text',
+        [(ngModel)]='filter',
+        (ngModelChange)='refilter()',
+        placeholder='Filter…   leaf   vendor:juniper   mode:trunk'
+      )
+      label.tt-check(*ngIf='selectedNodeIds.length')
+        input(type='checkbox', [(ngModel)]='onlySelected', (ngModelChange)='refilter()')
+        | Only canvas selection ({{ selectedNodeIds.length }})
+      .tt-spacer
+      button.tt-btn(
+        type='button',
+        [disabled]='!rows.length',
+        (click)='showOnCanvas()',
+        title='Select the devices (or links) in the selected rows on the canvas'
+      ) Select on canvas
+      button.tt-btn(type='button', [disabled]='!rows.length', (click)='copyAll()', title='Copy every visible row, with headers, as TSV') Copy table
+      button.tt-close(type='button', (click)='close()', title='Close (Esc)') ✕
+
+    .tt-scroller(
+      #scroller,
+      tabindex='0',
+      (scroll)='onScroll()',
+      (keydown)='onGridKey($event)',
+      (copy)='onCopy($event)',
+      (paste)='onPaste($event)'
+    )
+      .tt-grid([style.width.px]='totalWidth')
+        .tt-row.tt-head
+          .tt-cell.tt-rownum((click)='selectAll()', title='Select all') #
+          .tt-cell.tt-hcell(
+            *ngFor='let col of columns; let c = index; trackBy: trackCol',
+            [style.width.px]='col.width',
+            [class.ro]='!col.editable',
+            [title]='col.hint || (col.editable ? "Click to select the column" : "Read-only")',
+            (click)='selectColumn(c, $event)'
+          )
+            span.tt-hlabel {{ col.label }}
+            button.tt-sort(
+              type='button',
+              [class.on]='sortKey === col.key',
+              (click)='toggleSort(col.key, $event)',
+              title='Sort'
+            ) {{ sortKey === col.key ? (sortDir === 1 ? '▲' : '▼') : '↕' }}
+        div([style.height.px]='padTop')
+        .tt-row(*ngFor='let v of visibleRows; trackBy: trackRow')
+          .tt-cell.tt-rownum((mousedown)='selectRow(v.r, $event)') {{ v.r + 1 }}
+          .tt-cell(
+            *ngFor='let col of columns; let c = index; trackBy: trackCol',
+            [style.width.px]='col.width',
+            [class.ro]='!col.editable',
+            [class.sel]='inRange(v.r, c)',
+            [class.active]='isActive(v.r, c)',
+            [class.err]='hasError(v.row, col)',
+            (mousedown)='onCellDown(v.r, c, $event)',
+            (mouseenter)='onCellEnter(v.r, c)',
+            (dblclick)='startEdit()'
+          )
+            input.tt-editor(
+              *ngIf='editing && editing.r === v.r && editing.c === c; else cellText',
+              type='text',
+              [(ngModel)]='editing.text',
+              [attr.list]='col.options ? "tt-opts-" + col.key : null',
+              (keydown)='onEditorKey($event)',
+              (blur)='commitEdit()',
+              (mousedown)='$event.stopPropagation()'
+            )
+            ng-template(#cellText) {{ v.row.cells[col.key] }}
+        div([style.height.px]='padBottom')
+        .tt-empty(*ngIf='!rows.length') No rows{{ filter ? ' match the filter' : '' }}.
+      datalist(*ngFor='let col of columns', [id]='"tt-opts-" + col.key')
+        option(*ngFor='let o of col.options || []', [value]='o')
+
+    .tt-footer
+      span.tt-sel {{ selectionLabel }}
+      span.tt-count {{ rows.length }} row{{ rows.length === 1 ? '' : 's' }}
+      span.tt-status(*ngIf='status') {{ status }}
+      .tt-spacer
+      span.tt-help Enter edit · Del clear · Ctrl+C / Ctrl+V copy & paste · Ctrl+Z undo · Esc close
+    .tt-errors(*ngIf='errors.length')
+      .tt-error-row(*ngFor='let e of errors.slice(0, 4)') ✕ {{ errorText(e) }}
+      .tt-error-row(*ngIf='errors.length > 4') … {{ errors.length - 4 }} more rejected

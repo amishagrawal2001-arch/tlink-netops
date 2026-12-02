@@ -65,7 +65,7 @@ mixin selectField(key, label)
               input(type='checkbox', [(ngModel)]='renameCase')
               | Match case
       .bd-hint(*ngIf='renameMode === "pattern"')
-        | Tokens: {n} number · {n:3} zero-padded · {old} current name · {role} · {vendor}
+        | {{ tokenHelp }}
       ng-container(*ngIf='renamePlan as plan')
         .bd-error(*ngIf='plan.error') {{ plan.error }}
         ng-container(*ngIf='!plan.error')
