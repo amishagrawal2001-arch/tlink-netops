@@ -135,7 +135,12 @@ jobs:
   build-windows:
     name: Build Windows
     needs: prepare-release
-    runs-on: windows-latest
+    # Pinned: windows-latest became the windows-2025-vs2026 image, which has
+    # only Visual Studio 2026. node-gyp 11 doesn't recognise VS 2026, so
+    # rebuilding node-pty for Electron failed ("Could not find any Visual
+    # Studio installation") and v1.6.0 shipped without a Windows installer.
+    # Move off this pin once node-gyp supports VS 2026.
+    runs-on: windows-2022
     permissions:
       contents: write
     env:
