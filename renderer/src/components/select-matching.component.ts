@@ -19,7 +19,7 @@ export interface SelectMatchingResult {
 @Component({
     selector: 'select-matching',
     templateUrl: './select-matching.component.pug',
-    styleUrls: ['./bulk-dialog.scss'],
+    styleUrls: ['./bulk-dialog.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SelectMatchingComponent implements OnInit {

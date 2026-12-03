@@ -44,7 +44,7 @@ const intToIp = (n: number): string => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 
 @Component({
     selector: 'bulk-node-edit',
     templateUrl: './bulk-node-edit.component.pug',
-    styleUrls: ['./bulk-dialog.scss'],
+    styleUrls: ['./bulk-dialog.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BulkNodeEditComponent implements OnInit, OnDestroy {

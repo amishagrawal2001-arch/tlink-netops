@@ -26,7 +26,7 @@ interface Draft extends CredentialProfile {
 @Component({
     selector: 'credential-profiles',
     templateUrl: './credential-profiles.component.pug',
-    styleUrls: ['./bulk-dialog.scss'],
+    styleUrls: ['./bulk-dialog.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CredentialProfilesComponent implements OnInit, OnDestroy {

@@ -4,4 +4,6 @@ import { AppModule } from './app.module'
 
 platformBrowserDynamic()
     .bootstrapModule(AppModule)
-    .catch(err => console.error('Bootstrap error:', err))
+    // Log the stack: the message alone ("Cannot read properties of
+    // undefined") doesn't say which component failed to compile.
+    .catch(err => console.error('Bootstrap error:', err?.stack ?? err))
