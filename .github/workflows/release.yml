@@ -213,11 +213,16 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential python3 libx11-dev libxkbfile-dev libsecret-1-dev rpm
+          sudo apt-get install -y build-essential python3 libx11-dev libxkbfile-dev libsecret-1-dev rpm xvfb
       - name: Install dependencies
         run: npm install --legacy-peer-deps
       - name: Build app
         run: npm run build
+      # Launch the built app in prod mode (as installers run it) and fail the
+      # release if it doesn't get past the splash — v1.7.0 shipped stuck on
+      # "Loading…" because nothing ever started it before publishing.
+      - name: Boot check (prod mode)
+        run: xvfb-run -a npm run test:e2e -- boot --prod
       - name: Package for Linux
         run: npx electron-builder --linux --publish never
       - name: Upload Linux files to Release

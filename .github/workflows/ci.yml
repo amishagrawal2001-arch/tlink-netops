@@ -53,3 +53,32 @@ jobs:
       - name: Run tests
         continue-on-error: true
         run: npx jest --ci --verbose
+
+  e2e:
+    name: In-app UI tests
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --ignore-optional
+
+      - name: Build app
+        run: npm run build
+
+      # Drives the real Electron app with mouse/keyboard events (see tests/e2e/run.mjs).
+      - name: UI tests (dev mode)
+        run: xvfb-run -a npm run test:e2e
+
+      - name: Boot check (prod mode)
+        run: xvfb-run -a npm run test:e2e -- boot --prod

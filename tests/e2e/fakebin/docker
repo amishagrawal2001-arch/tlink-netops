@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake `docker` for the in-app UI tests. Answers instantly unless the
+# test writes a delay (seconds) to $FAKE_DOCKER_DELAY_FILE to simulate a
+# slow remote compute host.
+D=0
+[ -n "$FAKE_DOCKER_DELAY_FILE" ] && [ -f "$FAKE_DOCKER_DELAY_FILE" ] && D=$(cat "$FAKE_DOCKER_DELAY_FILE")
+[ "$D" != "0" ] && sleep "$D"
+case "$1" in
+  images) echo "alpine:latest||abc123def456||7MB||2 weeks ago" ;;
+  info) echo "x86_64" ;;
+  image) echo "sha256:abc123def4567890||amd64" ;;
+  system) printf 'Images\t1\t7MB\t0B\n' ;;
+  ps) ;;
+esac
+exit 0
