@@ -12,6 +12,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -30,7 +31,9 @@ const delayFile = join(work, 'docker-delay')
 writeFileSync(delayFile, '0')
 chmodSync(join(HERE, 'fakebin', 'docker'), 0o755)
 
-const electronBin = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron')
+// The real Electron binary (not the node_modules/.bin wrapper — killing the
+// wrapper left the actual app running after every test run).
+const electronBin = createRequire(import.meta.url)('electron')
 const appArgs = [
     join(ROOT, 'app', 'dist', 'main.js'),
     `--user-data-dir=${join(work, 'profile')}`,
@@ -52,11 +55,15 @@ app.stderr.on('data', d => { appLog += d })
 
 let failed = 0
 let passed = 0
+let cleaned = false
 const cleanup = () => {
+    if (cleaned) { return }
+    cleaned = true
     try { app.kill('SIGKILL') } catch { /* gone */ }
     try { rmSync(work, { recursive: true, force: true }) } catch { /* ignore */ }
 }
 process.on('exit', cleanup)
+for (const sig of ['SIGINT', 'SIGTERM']) { process.on(sig, () => { cleanup(); process.exit(130) }) }
 
 try {
     const t = await connect(PORT, { delayFile })
