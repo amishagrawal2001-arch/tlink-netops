@@ -726,6 +726,15 @@ export class DeviceMapperComponent implements OnInit {
     // Discovery form state
     showDiscoveryForm = false
     discoveryForm = { host: '', username: '', password: '' }
+    /** Devices probed at the same time. Lower it if switches rate-limit SSH. */
+    discoveryConcurrency = 8
+
+    setDiscoveryConcurrency (v: unknown): void {
+        const n = Math.round(Number(v))
+        this.discoveryConcurrency = Number.isFinite(n) ? Math.min(32, Math.max(1, n)) : 8
+        this._api?.prefSet?.('discovery-concurrency', this.discoveryConcurrency)
+        this.cdr.markForCheck()
+    }
     discoveryError = ''
     /** Newline-separated regex patterns. Any host whose name OR mgmt IP
      *  matches any pattern is skipped during discovery — never visited,
@@ -824,6 +833,8 @@ export class DeviceMapperComponent implements OnInit {
             this.discoveryForm.host = await api?.prefGet?.('discovery-host') ?? ''
             this.discoveryForm.username = await api?.prefGet?.('discovery-user') ?? ''
             this.discoveryForm.password = ''
+            const savedConc = Number(await api?.prefGet?.('discovery-concurrency'))
+            if (Number.isFinite(savedConc) && savedConc >= 1) { this.discoveryConcurrency = Math.min(32, Math.round(savedConc)) }
             // Pre-fill from the common login so BFS works without retyping.
             const common = this._commonProfile
             if (common?.username && common.password && (!this.discoveryForm.username || this.discoveryForm.username === common.username)) {
@@ -892,7 +903,7 @@ export class DeviceMapperComponent implements OnInit {
                 this.discoveryForm.host, 22, this.discoveryForm.username, this.discoveryForm.password,
                 {
                     maxDepth: 3,
-                    concurrency: 8,
+                    concurrency: this.discoveryConcurrency,
                     timeoutMs: 8000,
                     maxHosts: 500,
                     excludePatterns: this._compileExcludePatterns(),
@@ -1071,7 +1082,7 @@ export class DeviceMapperComponent implements OnInit {
                     fallbackPassword: seedPass,
                     port: 22,
                     timeoutMs: 8000,
-                    concurrency: 8,
+                    concurrency: this.discoveryConcurrency,
                     excludePatterns: this._compileExcludePatterns(),
                     onProgress: (info) => {
                         // Show per-cause fail counts mid-run so a wrong-credentials

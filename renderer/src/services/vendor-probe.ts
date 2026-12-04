@@ -67,7 +67,7 @@ const FATAL_ERR = /ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|Aut
  * Seen on QFX5240 / Junos Evolved when several sessions open back to back
  * (sshd MaxStartups / connection rate limiting).
  */
-export const TRANSIENT_ERR = /waiting for handshake|ECONNRESET|Connection lost before handshake|socket hang up|kex_exchange_identification|Connection reset/i
+export const TRANSIENT_ERR = /waiting for handshake|ECONNRESET|Connection lost before handshake|socket hang up|kex_exchange_identification|Connection reset|connection closed unexpectedly/i
 
 const SHELL_ERR = /command not found|no such file or directory|syntax error near unexpected/i
 
@@ -156,4 +156,57 @@ export async function detectVendorWithProbes (
         return { vendor, output, attempts, transientFail, unixShell }
     }
     return { vendor: '', output: '', attempts, transientFail, unixShell }
+}
+
+/** One command's outcome from a batched SSH call. */
+export interface BatchEntry { ok: boolean; output?: string; err?: string }
+
+/**
+ * Same detection as detectVendorWithProbes, but every probe command goes
+ * over ONE SSH connection. Opening a session per command (up to 8 per
+ * device, 8 devices at a time) is what tripped sshd rate limiting on
+ * QFX5240 / Junos Evolved. Probe commands are read-only, so running the
+ * whole list up front is harmless.
+ *
+ * `runMany` must throw when the connection itself fails (handshake,
+ * auth, refused); a failure of a single command goes in its BatchEntry.
+ * Connection failures that look transient are retried with backoff.
+ */
+export async function detectVendorBatched (
+    runMany: (cmds: string[]) => Promise<BatchEntry[]>,
+    host: string,
+    vendorHint?: string,
+    opts: { retries?: number; retryDelayMs?: number } = {},
+): Promise<DetectResult> {
+    const retries = opts.retries ?? 2
+    const retryDelayMs = opts.retryDelayMs ?? 1500
+    const cmds = orderProbes(vendorHint)
+    const connAttempts: ProbeAttempt[] = []
+    let batch: BatchEntry[] | null = null
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+            batch = await runMany(cmds)
+            break
+        } catch (err) {
+            const msg = (err as Error)?.message ?? String(err)
+            connAttempts.push({ host, cmd: `(connect, ${cmds.length} probes)`, ok: false, chars: 0, preview: '', err: msg })
+            if (FATAL_ERR.test(msg)) {
+                return { vendor: '', output: '', attempts: connAttempts, fatal: fatalKind(msg), transientFail: false, unixShell: false }
+            }
+            if (!TRANSIENT_ERR.test(msg) || attempt === retries) {
+                return { vendor: '', output: '', attempts: connAttempts, transientFail: TRANSIENT_ERR.test(msg), unixShell: false }
+            }
+            // Jitter so devices dropped together don't all retry in lockstep
+            // and hit the same connection limit again.
+            await sleep(retryDelayMs * (attempt + 1) + Math.random() * retryDelayMs)
+        }
+    }
+    const byCmd = new Map(cmds.map((c, i) => [c, batch?.[i] ?? { ok: false, err: 'no result (session ended early)' }]))
+    // Evaluate the answers with the exact same rules as the one-by-one path.
+    const r = await detectVendorWithProbes(async (cmd) => {
+        const e = byCmd.get(cmd)
+        if (!e || !e.ok) { throw new Error(e?.err ?? 'command failed') }
+        return e.output ?? ''
+    }, host, vendorHint, { retries: 0 })
+    return { ...r, attempts: [...connAttempts, ...r.attempts] }
 }

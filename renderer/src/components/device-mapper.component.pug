@@ -106,6 +106,15 @@
           option(value='bfs') BFS from seed (expand inventory)
           option(value='inventory', [disabled]='!discoveredDevices.length')
             | Inventory only ({{ discoveredDevices.length }} device{{ discoveredDevices.length === 1 ? '' : 's' }})
+      .mapper-form-row
+        label.mapper-form-label Parallel
+        input.mapper-form-input.mapper-conc-input(
+          type='number', min='1', max='32',
+          [ngModel]='discoveryConcurrency',
+          (ngModelChange)='setDiscoveryConcurrency($event)',
+          title='How many devices to probe at the same time (1–32). Lower it if switches start refusing or timing out SSH handshakes.'
+        )
+        span(style='font-size:11px; color:var(--text-muted)') devices at a time — lower this if switches rate-limit SSH
       .mapper-form-row(*ngIf='discoveryMode === "bfs"')
         label.mapper-form-label Seed IP
         input.mapper-form-input(type='text', [(ngModel)]='discoveryForm.host', placeholder='e.g. 172.16.0.1')

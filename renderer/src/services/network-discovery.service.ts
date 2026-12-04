@@ -5,7 +5,7 @@
 import { Injectable } from '@angular/core'
 import { getVendorCommands } from './vendor-command-map'
 import { parseShowVersion, parseLldpNeighbors } from './vendor-output-parser'
-import { detectVendorWithProbes, DetectResult, TRANSIENT_ERR } from './vendor-probe'
+import { BatchEntry, detectVendorBatched, DetectResult, TRANSIENT_ERR } from './vendor-probe'
 
 export interface DiscoveredDevice {
     hostname: string
@@ -481,7 +481,7 @@ export class NetworkDiscoveryService {
             if (/Authentication failed|auth.*fail|Permission denied|invalid password|access denied|bad credentials/i.test(msg)) {
                 return 'auth'
             }
-            if (/ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|connection refused|host unreachable|network unreachable|connection timed out|client-side timeout|waiting for handshake/i.test(msg)) {
+            if (/ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|connection refused|host unreachable|network unreachable|connection timed out|client-side timeout|waiting for handshake|connection closed unexpectedly/i.test(msg)) {
                 return 'unreachable'
             }
             return 'other'
@@ -870,8 +870,8 @@ export class NetworkDiscoveryService {
     private async _detectVendorImpl (
         creds: SshCredentials, timeoutMs: number, vendorHint?: string,
     ): Promise<DetectResult> {
-        const r = await detectVendorWithProbes(
-            (cmd) => this._runCommand(creds, cmd, timeoutMs),
+        const r = await detectVendorBatched(
+            (cmds) => this._runCommands(creds, cmds, timeoutMs),
             creds.host,
             vendorHint,
         )
@@ -897,9 +897,68 @@ export class NetworkDiscoveryService {
     }
 
     /**
-     * Execute a single SSH command via the Electron preload API.
+     * Run several commands over ONE SSH connection. Throws when the
+     * connection itself fails (no per-command results came back); a
+     * failed individual command is reported in its entry instead.
+     */
+    private async _runCommands (creds: SshCredentials, commands: string[], timeoutMs: number): Promise<BatchEntry[]> {
+        const inner: Promise<any> = this._backendClient?.isConnected
+            ? this._backendClient.pollDevice(creds.host, creds.port, creds.username, creds.password, commands)
+            : (() => {
+                const api = (window as any).netopsAPI
+                if (!api?.sshRunCommands) { return Promise.reject(new Error('SSH API not available')) }
+                return api.sshRunCommands({
+                    host: creds.host, port: creds.port, username: creds.username, password: creds.password,
+                    timeoutMs, commands,
+                })
+            })()
+        // The main process allows timeoutMs + 5 s per command; give it a
+        // little longer so its own error wins the race.
+        const hardDeadlineMs = timeoutMs + commands.length * 5000 + 1500
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const guard = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(
+                `client-side timeout after ${hardDeadlineMs}ms (backend did not return — likely auth retry hang)`,
+            )), hardDeadlineMs)
+        })
+        try {
+            const result = await Promise.race([inner, guard])
+            const entries: any[] = Array.isArray(result?.results) ? result.results : []
+            if (!entries.length && !result?.ok) {
+                throw new Error(result?.message ?? 'SSH command failed')
+            }
+            return commands.map((_, i) => {
+                const e = entries[i]
+                if (!e) { return { ok: false, err: result?.message || 'no result (session ended early)' } }
+                return e.ok
+                    ? { ok: true, output: e.stdout ?? e.output ?? '' }
+                    : { ok: false, err: e.message ?? 'command failed' }
+            })
+        } finally {
+            if (timer) { clearTimeout(timer) }
+        }
+    }
+
+    /**
+     * Execute a single SSH command, retrying a dropped or stalled handshake
+     * (switches rate-limiting new SSH sessions) up to twice with jitter.
      */
     private async _runCommand (creds: SshCredentials, command: string, timeoutMs: number): Promise<string> {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await this._runCommandOnce(creds, command, timeoutMs)
+            } catch (err) {
+                const msg = (err as Error)?.message ?? ''
+                if (attempt >= 2 || !TRANSIENT_ERR.test(msg)) { throw err }
+                await new Promise(r => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 1500))
+            }
+        }
+    }
+
+    /**
+     * Execute a single SSH command via the Electron preload API.
+     */
+    private async _runCommandOnce (creds: SshCredentials, command: string, timeoutMs: number): Promise<string> {
         // Build the underlying RPC promise. The backend is supposed to honour
         // `timeoutMs`, but we've seen ssh2-driven backends silently hang during
         // auth retries when the device throttles repeated bad-password attempts.

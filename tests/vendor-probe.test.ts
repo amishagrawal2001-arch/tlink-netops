@@ -1,4 +1,4 @@
-import { detectVendorWithProbes, orderProbes } from '../renderer/src/services/vendor-probe'
+import { detectVendorBatched, detectVendorWithProbes, orderProbes } from '../renderer/src/services/vendor-probe'
 
 const JUNOS = 'Hostname: san-q5240-11\nModel: qfx5240-64od\nJunos: 23.4R2-S3.9-EVO\nJUNOS OS Evolved'
 const handshake = () => { throw new Error('SSH connection failed: Timed out while waiting for handshake') }
@@ -68,5 +68,49 @@ describe('vendor probe', () => {
         expect(orderProbes('Huawei')[0]).toBe('display version')
         expect(orderProbes(undefined)[0]).toBe('show version')
         expect(new Set(orderProbes('Juniper')).size).toBe(8)
+    })
+})
+
+describe('batched vendor probe (one SSH connection per device)', () => {
+    const answer = (cmd: string) =>
+        cmd === 'cli -c "show version"' ? { ok: true, output: JUNOS } : { ok: true, output: shell(cmd) }
+
+    it('sends every probe in one call and detects Junos from a shell login', async () => {
+        const calls: string[][] = []
+        const r = await detectVendorBatched(async (cmds) => { calls.push(cmds); return cmds.map(answer) }, 'h', 'Juniper', fast)
+        expect(calls).toHaveLength(1)
+        expect(calls[0]).toHaveLength(8)
+        expect(r.vendor).toBe('juniper-crpd')
+        expect(r.unixShell).toBe(true)
+    })
+
+    it('retries the connection on a handshake timeout, then succeeds', async () => {
+        let n = 0
+        const r = await detectVendorBatched(async (cmds) => {
+            if (n++ < 2) { throw new Error('SSH connection failed: Timed out while waiting for handshake') }
+            return cmds.map(answer)
+        }, 'h', 'Juniper', fast)
+        expect(n).toBe(3)
+        expect(r.vendor).toBe('juniper-crpd')
+        expect(r.attempts.filter(a => !a.ok && a.cmd.startsWith('(connect'))).toHaveLength(2)
+    })
+
+    it('reports transientFail when the handshake never succeeds', async () => {
+        const r = await detectVendorBatched(async () => { throw new Error('Timed out while waiting for handshake') }, 'h', undefined, fast)
+        expect(r.vendor).toBe('')
+        expect(r.transientFail).toBe(true)
+    })
+
+    it('stops at once on an auth failure', async () => {
+        let n = 0
+        const r = await detectVendorBatched(async () => { n++; throw new Error('All configured authentication methods failed') }, 'h', undefined, fast)
+        expect(n).toBe(1)
+        expect(r.fatal).toBe('SSH auth failed')
+    })
+
+    it('a missing result (session ended early) counts as a failed command, not a crash', async () => {
+        const r = await detectVendorBatched(async () => [{ ok: true, output: shell('show') }], 'h', 'Juniper', fast)
+        expect(r.vendor).toBe('')
+        expect(r.unixShell).toBe(true)
     })
 })
