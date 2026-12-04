@@ -138,3 +138,24 @@ describe('rectExitPoint (parallel links leave the node border)', () => {
         expect(rectExitPoint(0, 0, 10, 10, { x: 50, y: 0 }, { x: 100, y: 0 })).toBeNull()
     })
 })
+
+describe('worldToLocal (links on rotated shapes)', () => {
+    const { worldToLocal, localToWorld } = require('../renderer/src/services/shape-geometry')
+    it('is the inverse of localToWorld', () => {
+        const b = { x: 100, y: 50, w: 200, h: 80 }
+        for (const rot of [0, 30, 90, 135, -45]) {
+            for (const [px, py] of [[0, 0], [200, 40], [50, 80], [123, 7]]) {
+                const w = localToWorld(b, rot, px, py)
+                const l = worldToLocal(b, rot, w.x, w.y)
+                expect(l.x).toBeCloseTo(px, 9)
+                expect(l.y).toBeCloseTo(py, 9)
+            }
+        }
+    })
+    it('the east side midpoint of a shape turned 90° sits below its centre', () => {
+        const b = { x: 0, y: 0, w: 200, h: 80 }
+        const p = localToWorld(b, 90, 200, 40)
+        expect(p.x).toBeCloseTo(100, 9)
+        expect(p.y).toBeCloseTo(140, 9)
+    })
+})

@@ -104,6 +104,19 @@ export function localToWorld (b: Box, rotation: number, px: number, py: number):
     return { x: cx + lx * Math.cos(t) - ly * Math.sin(t), y: cy + lx * Math.sin(t) + ly * Math.cos(t) }
 }
 
+/**
+ * Inverse of localToWorld: a world point → coordinates in the shape's own
+ * unrotated frame, relative to the box's top-left corner.
+ */
+export function worldToLocal (b: Box, rotation: number, wx: number, wy: number): { x: number; y: number } {
+    const t = -(rotation || 0) * Math.PI / 180
+    const cx = b.x + b.w / 2
+    const cy = b.y + b.h / 2
+    const dx = wx - cx
+    const dy = wy - cy
+    return { x: b.w / 2 + dx * Math.cos(t) - dy * Math.sin(t), y: b.h / 2 + dx * Math.sin(t) + dy * Math.cos(t) }
+}
+
 /** Minimum size for a shape type — lines may be thin. */
 export function minShapeSize (type: string): { minW: number; minH: number } {
     if (type === 'line-h') { return { minW: 10, minH: 2 } }

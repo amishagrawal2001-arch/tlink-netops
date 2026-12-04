@@ -42,7 +42,7 @@ import type { SelectMatchingResult } from './select-matching.component'
 import type { TableCanvasSelection } from './topology-table.component'
 import type { TableEntity } from '../services/table-model'
 import { marqueeHits, rotatedBounds } from '../services/canvas-select'
-import { ResizeHandle, STYLE_KEYS, lineEndpoints, lineFromPoints, minShapeSize, rectExitPoint, resizeBox, snapLineAngle } from '../services/shape-geometry'
+import { ResizeHandle, STYLE_KEYS, lineEndpoints, lineFromPoints, localToWorld, minShapeSize, rectExitPoint, resizeBox, snapLineAngle, worldToLocal } from '../services/shape-geometry'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -5924,7 +5924,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             if (!ann) { return null }
             // If anchor fractions are stored, use them (specific anchor point)
             if (anchorX != null && anchorY != null) {
-                return { x: ann.x + (ann.width ?? 120) * anchorX, y: ann.y + (ann.height ?? 80) * anchorY }
+                // Anchors live in the shape's own (unrotated) frame, so a link
+                // stays on the same side of the shape as it rotates.
+                const w = ann.width ?? 120, h = ann.height ?? 80
+                return localToWorld({ x: ann.x, y: ann.y, w, h }, this._annRotation(ann), w * anchorX, h * anchorY)
             }
             // Fallback: compute closest perimeter point toward the other endpoint
             const cx = ann.x + (ann.width ?? 120) / 2
@@ -6135,8 +6138,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         // Include all factors that affect link geometry
         return `${sn?.x ?? 0},${sn?.y ?? 0},${sn?.width ?? 0},${sn?.height ?? 0}|` +
             `${tn?.x ?? 0},${tn?.y ?? 0},${tn?.width ?? 0},${tn?.height ?? 0}|` +
-            `${sa?.x ?? 0},${sa?.y ?? 0},${sa?.width ?? 0},${sa?.height ?? 0}|` +
-            `${ta?.x ?? 0},${ta?.y ?? 0},${ta?.width ?? 0},${ta?.height ?? 0}|` +
+            `${sa?.x ?? 0},${sa?.y ?? 0},${sa?.width ?? 0},${sa?.height ?? 0},${sa?.rotation ?? 0}|` +
+            `${ta?.x ?? 0},${ta?.y ?? 0},${ta?.width ?? 0},${ta?.height ?? 0},${ta?.rotation ?? 0}|` +
             `${link.sourceAnchorX ?? ''},${link.sourceAnchorY ?? ''},${link.targetAnchorX ?? ''},${link.targetAnchorY ?? ''}|` +
             `${link.bendOffset ?? 0}|${link.routing ?? ''}|${link.waypoints?.length ?? 0}|` +
             `${link.waypoints?.map(w => `${w.x},${w.y}`).join(';') ?? ''}|${this.linkStyleCurved ? 1 : 0}`
@@ -6395,9 +6398,9 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (this._shapeDragSourceId && this._shapeDragAnchor) {
             const ann = (this.topology.annotations ?? []).find(a => a.id === this._shapeDragSourceId)
             if (!ann) { return '' }
-            const sx = ann.x + (ann.width ?? 120) * this._shapeDragAnchor.x
-            const sy = ann.y + (ann.height ?? 80) * this._shapeDragAnchor.y
-            return `M${sx},${sy} L${this.pendingMouse.x},${this.pendingMouse.y}`
+            const s = this._linkEndpoint('', ann.id, undefined, this._shapeDragAnchor.x, this._shapeDragAnchor.y)
+            if (!s) { return '' }
+            return `M${s.x},${s.y} L${this.pendingMouse.x},${this.pendingMouse.y}`
         }
         // Shape source via pendingLink (context menu / click-click fallback)
         const srcAnnId = this.pendingLink?.sourceAnnotationId
@@ -14388,8 +14391,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     /** Find the closest point on a rectangle's perimeter to (svgX, svgY).
      *  Returns anchor fractions (0–1) and the absolute SVG position. */
     private _nearestEdgeAnchor (ann: Annotation, svgX: number, svgY: number): { x: number; y: number } {
-        const pt = this._closestPerimeterPoint(ann, svgX, svgY)
         const w = ann.width ?? 120, h = ann.height ?? 80
+        // Work in the shape's unrotated frame; anchors are stored there.
+        const rot = this._annRotation(ann)
+        const local = worldToLocal({ x: ann.x, y: ann.y, w, h }, rot, svgX, svgY)
+        const pt = this._closestPerimeterPointLocal(ann, ann.x + local.x, ann.y + local.y)
         return {
             x: Math.max(0, Math.min(1, (pt.x - ann.x) / w)),
             y: Math.max(0, Math.min(1, (pt.y - ann.y) / h)),
@@ -14399,6 +14405,23 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     /** Closest point on shape perimeter to an arbitrary point (absolute SVG coords).
      *  Dispatches to shape-specific logic. Snaps to key points. */
     private _closestPerimeterPoint (ann: Annotation, px: number, py: number): { x: number; y: number } {
+        const rot = this._annRotation(ann)
+        if (!rot) { return this._closestPerimeterPointLocal(ann, px, py) }
+        // Rotated shape: un-rotate the point, find the closest point on the
+        // unrotated outline, rotate the result back.
+        const b = { x: ann.x, y: ann.y, w: ann.width ?? 120, h: ann.height ?? 80 }
+        const l = worldToLocal(b, rot, px, py)
+        const p = this._closestPerimeterPointLocal(ann, ann.x + l.x, ann.y + l.y)
+        return localToWorld(b, rot, p.x - ann.x, p.y - ann.y)
+    }
+
+    /** Rotation that applies to link geometry (lines carry their own endpoints). */
+    private _annRotation (ann: Annotation): number {
+        return ann.type === 'line' ? 0 : (ann.rotation ?? 0)
+    }
+
+    /** Closest point on the UNROTATED shape outline (absolute coords). */
+    private _closestPerimeterPointLocal (ann: Annotation, px: number, py: number): { x: number; y: number } {
         if (ann.type === 'circle') { return this._closestEllipsePoint(ann, px, py) }
         const verts = this._shapeVertices(ann)
         if (verts) { return this._closestPolygonPoint(verts, px, py) }
