@@ -41,7 +41,7 @@ import type { SelectMatchingResult } from './select-matching.component'
 import type { TableCanvasSelection } from './topology-table.component'
 import type { TableEntity } from '../services/table-model'
 import { marqueeHits, rotatedBounds } from '../services/canvas-select'
-import { ResizeHandle, STYLE_KEYS, lineEndpoints, lineFromPoints, minShapeSize, resizeBox, snapLineAngle } from '../services/shape-geometry'
+import { ResizeHandle, STYLE_KEYS, lineEndpoints, lineFromPoints, minShapeSize, rectExitPoint, resizeBox, snapLineAngle } from '../services/shape-geometry'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
@@ -6182,9 +6182,36 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         // Straight mode: only apply compact auto-shift for parallel links.
         // Ignore curved-mode manual bend offset so endpoints remain visually anchored.
         const { index, total } = this._parallelInfo(link)
-        const autoShift = total === 1 ? 0 : (-((total - 1) / 2) + index) * 10
-        const shift = autoShift
-        return `M${sx + px * shift},${sy + py * shift} L${tx + px * shift},${ty + py * shift}`
+        const shift = total === 1 ? 0 : (-((total - 1) / 2) + index) * 10
+        if (!shift) { return `M${sx},${sy} L${tx},${ty}` }
+        // Shift the centre line first, THEN clip it to each node's box.
+        // Shifting the already-clipped endpoints only stays on the border
+        // for horizontal/vertical pairs; on a diagonal the ends drifted off
+        // the box, leaving links floating short of (or inside) the node.
+        const s0 = { x: sc.x + px * shift, y: sc.y + py * shift }
+        const t0 = { x: tc.x + px * shift, y: tc.y + py * shift }
+        const a = this._nodeBorderOnLine(link.sourceNodeId, link.sourceAnnotationId, link.sourceAnchorX, s0, t0)
+            ?? { x: sx + px * shift, y: sy + py * shift }
+        const b = this._nodeBorderOnLine(link.targetNodeId, link.targetAnnotationId, link.targetAnchorX, t0, s0)
+            ?? { x: tx + px * shift, y: ty + py * shift }
+        return `M${a.x},${a.y} L${b.x},${b.y}`
+    }
+
+    /**
+     * Where the line from `from` (inside the node) toward `toward` leaves the
+     * node's rectangle. Null for shape/anchored ends, or when `from` isn't
+     * inside the box — callers fall back to the plain shifted endpoint.
+     */
+    private _nodeBorderOnLine (
+        nodeId: string, annotationId: string | undefined, anchorX: number | undefined,
+        from: { x: number; y: number }, toward: { x: number; y: number },
+    ): { x: number; y: number } | null {
+        if (annotationId || anchorX != null) { return null }
+        const node = this._nodeMap.get(nodeId)
+        if (!node) { return null }
+        return rectExitPoint(
+            this.nodeCx(node), this.nodeCy(node), this.nodeW(node) / 2, this.nodeH(node) / 2, from, toward,
+        )
     }
 
     linkMidpoint (link: TopologyLink): { x: number; y: number } {
@@ -9504,17 +9531,25 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const api = (window as any).netopsAPI
         if (!api?.clabCheckPrereqs) { return }
         try {
-            const p = await api.clabCheckPrereqs()
+            // The main-process checks have their own timeouts, but never leave
+            // the dialog on "checking…" if the IPC call itself stalls.
+            const p = await Promise.race([
+                api.clabCheckPrereqs(),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 45_000)),
+            ])
             this.clabDockerOk = p.docker
             this.clabDockerInstalled = p.dockerInstalled
             this.clabDockerMsg = p.dockerMessage
             this.clabClabOk = p.clab
             this.clabClabMsg = p.clabMessage
             this.clabPrereqChecked = true
-        } catch {
+        } catch (err) {
+            const timedOut = (err as Error)?.message === 'timeout'
             this.clabDockerOk = false
             this.clabDockerInstalled = false
-            this.clabDockerMsg = 'Failed to check Docker status'
+            this.clabDockerMsg = timedOut
+                ? 'No answer from the compute host within 45 s — check SSH access, then Re-check'
+                : 'Failed to check Docker status'
             this.clabClabOk = false
             this.clabClabMsg = 'Failed to check containerlab status'
             this.clabPrereqChecked = true
@@ -11116,7 +11151,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const nodesForYaml  = subset?.nodes ?? this.topology.nodes
         const linksForYaml  = subset?.links ?? this.topology.links
         if (!nodesForYaml.length) {
-            return { ok: false, error: 'Topology has no nodes — load a template (File → Templates) or add devices first' }
+            return { ok: false, error: 'Topology has no nodes — load a template (Simulate → Templates) or add devices first' }
         }
 
         const kindDefaultImage: Record<string, string> = {

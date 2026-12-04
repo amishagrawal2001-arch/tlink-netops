@@ -200,3 +200,24 @@ export function stepOrder<T extends { id: string }> (list: T[], ids: Set<string>
     }
     return out
 }
+
+/**
+ * Point where the ray from `from` (inside the box centred at cx,cy with
+ * half-sizes hw,hh) toward `toward` leaves the box. Null when `from` is
+ * outside the box or the two points coincide.
+ */
+export function rectExitPoint (
+    cx: number, cy: number, hw: number, hh: number,
+    from: { x: number; y: number }, toward: { x: number; y: number },
+): { x: number; y: number } | null {
+    const eps = 1e-6
+    if (Math.abs(from.x - cx) > hw + eps || Math.abs(from.y - cy) > hh + eps) { return null }
+    const dx = toward.x - from.x
+    const dy = toward.y - from.y
+    if (Math.abs(dx) < eps && Math.abs(dy) < eps) { return null }
+    let t = Infinity
+    if (Math.abs(dx) > eps) { t = Math.min(t, ((dx > 0 ? cx + hw : cx - hw) - from.x) / dx) }
+    if (Math.abs(dy) > eps) { t = Math.min(t, ((dy > 0 ? cy + hh : cy - hh) - from.y) / dy) }
+    if (!isFinite(t) || t < 0) { return null }
+    return { x: from.x + dx * t, y: from.y + dy * t }
+}

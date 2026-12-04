@@ -4,7 +4,8 @@
 
 import { Injectable } from '@angular/core'
 import { getVendorCommands } from './vendor-command-map'
-import { detectVendorFromOutput, parseShowVersion, parseLldpNeighbors } from './vendor-output-parser'
+import { parseShowVersion, parseLldpNeighbors } from './vendor-output-parser'
+import { detectVendorWithProbes, DetectResult, TRANSIENT_ERR } from './vendor-probe'
 
 export interface DiscoveredDevice {
     hostname: string
@@ -395,7 +396,7 @@ export class NetworkDiscoveryService {
      * Per-device credentials override the fallback credentials when present.
      */
     async discoverLinksAmongInventory (
-        inventory: Array<{ hostname: string; mgmtIp: string; sshUsername?: string; sshPassword?: string }>,
+        inventory: Array<{ hostname: string; mgmtIp: string; sshUsername?: string; sshPassword?: string; vendor?: string }>,
         opts: {
             fallbackUsername?: string;
             fallbackPassword?: string;
@@ -480,14 +481,14 @@ export class NetworkDiscoveryService {
             if (/Authentication failed|auth.*fail|Permission denied|invalid password|access denied|bad credentials/i.test(msg)) {
                 return 'auth'
             }
-            if (/ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|connection refused|host unreachable|network unreachable|connection timed out|client-side timeout/i.test(msg)) {
+            if (/ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|connection refused|host unreachable|network unreachable|connection timed out|client-side timeout|waiting for handshake/i.test(msg)) {
                 return 'unreachable'
             }
             return 'other'
         }
 
         // Probe one inventory device. Credentials are per-device with fallback.
-        const probeInv = async (inv: { hostname: string; mgmtIp: string; sshUsername?: string; sshPassword?: string }): Promise<{
+        const probeInv = async (inv: { hostname: string; mgmtIp: string; sshUsername?: string; sshPassword?: string; vendor?: string }): Promise<{
             device?: DiscoveredDevice;
             links: DiscoveredLink[];
             diag: { host: string; status: string; detail?: string; cause?: 'auth' | 'unreachable' | 'other' | 'no-creds' | 'vendor' };
@@ -504,22 +505,28 @@ export class NetworkDiscoveryService {
             const creds: SshCredentials = { host: target, port: sshPort, username: user, password: pass }
 
             try {
-                const det = await this._detectVendorImpl(creds, timeoutMs)
+                const det = await this._detectVendorImpl(creds, timeoutMs, inv.vendor)
                 if (!det.vendor) {
-                    // _detectVendor returns empty in two cases:
-                    //   (a) all probes ran but none matched a known vendor → genuinely "skip"
-                    //   (b) probes short-circuited on a fatal network/auth error → reclassify as "fail"
-                    //       with the proper cause so the wave counters reflect reality
-                    const probes = this.lastProbeResult ?? []
-                    const failedProbes = probes.filter(p => !p.ok)
-                    const allFailed = probes.length > 0 && failedProbes.length === probes.length
-                    if (allFailed) {
-                        // Pick the most common cause across the failed probes.
-                        const firstErr = failedProbes[0]?.err ?? ''
-                        const cause = classifyError(firstErr)
-                        return { links: [], diag: { host: target, status: 'fail', detail: firstErr.slice(0, 200), cause } }
+                    // Use this device's own attempts — lastProbeResult is shared
+                    // across the parallel wave and belongs to whoever finished last.
+                    const failed = det.attempts.filter(p => !p.ok)
+                    if (det.fatal) {
+                        const err = failed[failed.length - 1]?.err ?? det.fatal
+                        return { links: [], diag: { host: target, status: 'fail', detail: err.slice(0, 200), cause: classifyError(err) } }
                     }
-                    return { links: [], diag: { host: target, status: 'skip', detail: 'vendor not detected' } }
+                    if (det.transientFail) {
+                        const err = failed.find(p => TRANSIENT_ERR.test(p.err ?? ''))?.err ?? 'SSH handshake timed out'
+                        return { links: [], diag: { host: target, status: 'fail', cause: 'unreachable',
+                            detail: `${err.slice(0, 160)} (retried; device may be rate-limiting SSH sessions)` } }
+                    }
+                    if (failed.length && failed.length === det.attempts.length) {
+                        const err = failed[0].err ?? ''
+                        return { links: [], diag: { host: target, status: 'fail', detail: err.slice(0, 200), cause: classifyError(err) } }
+                    }
+                    const detail = det.unixShell
+                        ? 'login lands in a Unix shell and no CLI wrapper (cli -c / FastCli / sr_cli) answered'
+                        : 'vendor not detected'
+                    return { links: [], diag: { host: target, status: 'fail', cause: 'other', detail } }
                 }
                 const cmds = getVendorCommands(det.vendor, '', creds.username)
                 const versionOutput = det.output?.trim() ? det.output : await this._runCommand(creds, cmds.showVersion, timeoutMs)
@@ -850,7 +857,7 @@ export class NetworkDiscoveryService {
      * show-version output that triggered the match — so the caller can parse
      * it for hardware model without paying for a second SSH round-trip.
      */
-    private async _detectVendorWithOutput (creds: SshCredentials, timeoutMs: number): Promise<{ vendor: string; output: string }> {
+    private async _detectVendorWithOutput (creds: SshCredentials, timeoutMs: number): Promise<DetectResult> {
         const v = await this._detectVendorImpl(creds, timeoutMs)
         return v
     }
@@ -860,95 +867,33 @@ export class NetworkDiscoveryService {
         return r.vendor
     }
 
-    private async _detectVendorImpl (creds: SshCredentials, timeoutMs: number): Promise<{ vendor: string; output: string }> {
-        // Try common version commands until one returns useful output.
-        // Includes Unix-shell wrappers because some physical devices (Juniper
-        // QFX / MX with root SSH, Arista cEOS, SR Linux) drop into bash on
-        // login — bare `show version` fails with "command not found" and only
-        // the wrapped form works.
-        const probeCommands = [
-            'show version',                        // Cisco, Arista EOS CLI, Junos CLI
-            'cli -c "show version"',               // Juniper from bash shell (root SSH, cRPD)
-            'FastCli -p 15 -c "show version"',     // Arista cEOS from bash shell
-            'sr_cli "show version"',               // Nokia SR Linux from bash
-            'display version',                     // Huawei VRP
-            '/system resource print',              // MikroTik RouterOS
-            'get system status',                   // Fortinet FortiGate
-            'show system info',                    // Palo Alto PAN-OS
-        ]
-        const attempts: Array<{ host: string; cmd: string; ok: boolean; chars: number; preview: string; err?: string }> = []
-        // Errors where the host itself is unreachable — no point trying the
-        // remaining shell variants, they'll all fail identically. Short-circuit
-        // and surface a single concise warning instead of 8 duplicate lines.
-        // Patterns where the FIRST probe failure means the host is fundamentally
-        // unreachable / unauth — no point trying 7 more shell-variant probes
-        // each costing another ~10 s. Includes our hard client-side timeout
-        // wrapper so a hung backend doesn't burn ~76 s per dead host.
-        const fatalErrRe = /ENOTFOUND|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|Authentication failed|auth.*fail|Host key|Permission denied|client-side timeout|backend did not return/i
-        for (const cmd of probeCommands) {
-            try {
-                const output = await this._runCommand(creds, cmd, timeoutMs)
-                const trimmed = (output ?? '').trim()
-                const preview = trimmed.slice(0, 400).replace(/\s+/g, ' ')
-                attempts.push({ host: creds.host, cmd, ok: true, chars: trimmed.length, preview })
-                if (trimmed.length) {
-                    // Skip obvious Unix-shell errors — these come from probing
-                    // a vendor-specific command in a bash-only shell context
-                    // (e.g. `show version` on a Junos box where SSH drops to sh).
-                    if (/command not found|no such file or directory|syntax error near unexpected/i.test(trimmed)) {
-                        continue
-                    }
-                    const vendor = detectVendorFromOutput(output)
-                    if (vendor) {
-                        // When detection came from a shell-wrapped probe, the
-                        // rest of the flow must use the matching wrapped-variant
-                        // so LLDP / load-config also succeed. Return the
-                        // explicit sub-type instead of the base vendor.
-                        if (cmd.startsWith('cli -c') && vendor === 'juniper') {
-                            this.lastProbeResult = attempts
-                            return { vendor: 'juniper-crpd', output: output ?? '' }
-                        }
-                        if (cmd.startsWith('FastCli') && vendor === 'arista') {
-                            this.lastProbeResult = attempts
-                            return { vendor: 'arista-ceos', output: output ?? '' }
-                        }
-                        this.lastProbeResult = attempts
-                        return { vendor, output: output ?? '' }
-                    }
-                }
-            } catch (err) {
-                const msg = (err as Error).message
-                attempts.push({ host: creds.host, cmd, ok: false, chars: 0, preview: '', err: msg })
-                // Host is unreachable / unauth — don't waste 7 more attempts.
-                if (fatalErrRe.test(msg)) {
-                    this.lastProbeResult = attempts
-                    const kind = /ENOTFOUND/i.test(msg) ? 'DNS lookup failed'
-                        : /EHOSTUNREACH|ENETUNREACH/i.test(msg) ? 'host unreachable'
-                        : /ECONNREFUSED/i.test(msg) ? 'SSH refused'
-                        : /client-side timeout|backend did not return/i.test(msg) ? 'connection hung (no response within deadline)'
-                        : /ETIMEDOUT/i.test(msg) ? 'connection timed out'
-                        : /Authentication|auth|Permission/i.test(msg) ? 'SSH auth failed'
-                        : /Host key/i.test(msg) ? 'SSH host-key mismatch'
-                        : 'connection failed'
-                    console.warn(`[discovery] ${creds.host}: skipped after first probe — ${kind}`)
-                    return { vendor: '', output: '' }
-                }
-            }
-        }
-        // Surface the probe outputs so users can see what the device actually said.
-        this.lastProbeResult = attempts
-        console.error(
-            `[discovery] _detectVendor(${creds.host}) — no vendor matched. Probe results:`,
-            attempts,
+    private async _detectVendorImpl (
+        creds: SshCredentials, timeoutMs: number, vendorHint?: string,
+    ): Promise<DetectResult> {
+        const r = await detectVendorWithProbes(
+            (cmd) => this._runCommand(creds, cmd, timeoutMs),
+            creds.host,
+            vendorHint,
         )
-        // Also print a flat one-line-per-probe log so users with filtered consoles still see it.
-        for (const a of attempts) {
-            console.error(
-                `[discovery] PROBE ${a.host} "${a.cmd}" ok=${a.ok} chars=${a.chars} ` +
-                `${a.err ? `err="${a.err}" ` : ''}preview=${JSON.stringify(a.preview)}`,
+        // Kept for the single-device UI diagnostics. Parallel callers must use
+        // r.attempts — this field is shared and the last finisher wins.
+        this.lastProbeResult = r.attempts
+        if (r.fatal) {
+            console.warn(`[discovery] ${creds.host}: skipped after first probe — ${r.fatal}`)
+        } else if (!r.vendor) {
+            // One collapsed group instead of a console.error (with a full
+            // zone.js stack) per probe.
+            console.groupCollapsed(
+                `[discovery] ${creds.host}: no vendor matched` +
+                (r.transientFail ? ' — SSH handshake kept timing out'
+                    : r.unixShell ? ' — login lands in a Unix shell' : ''),
             )
+            for (const a of r.attempts) {
+                console.log(`"${a.cmd}" ok=${a.ok} chars=${a.chars}${a.err ? ` err="${a.err}"` : ''} preview=${JSON.stringify(a.preview)}`)
+            }
+            console.groupEnd()
         }
-        return { vendor: '', output: '' }
+        return r
     }
 
     /**

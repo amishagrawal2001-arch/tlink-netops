@@ -18,58 +18,73 @@
         (click)='activeTab = "mapping"; cdr.markForCheck()'
       ) Mapping ({{ mappings.size }}/{{ topologyNodes.length }})
 
+    //- Toolbar — inventory actions on the inventory tab, matching actions on
+    //- the mapping tab. Discover stays on both (it feeds either tab).
     .mapper-actions-bar
       button.mapper-btn.mapper-btn-discover(
         type='button',
         [disabled]='discovering',
         title='Opens a dialog where you pick the discovery mode: BFS from a seed, or closed-inventory (probe only current inventory).',
         (click)='startDiscovery()'
-      ) {{ discovering ? 'Discovering...' : '🔍 Discover' }}
+      ) {{ discovering ? 'Discovering…' : '🔍 Discover' }}
       button.mapper-btn(
         *ngIf='discovering',
         type='button',
         title='Stop the running discovery at the next wave boundary (within a few seconds).',
         style='border-color:#ef4444;color:#ef4444',
         (click)='cancelDiscovery()'
-      ) ✕ Cancel
-      button.mapper-btn(
-        type='button',
-        (click)='fileInput.click()'
-      ) 📁 Upload CSV/JSON
-      input.mapper-file-input(
-        #fileInput='',
-        type='file',
-        accept='.csv,.json,.txt',
-        (change)='onFileUpload($event)',
-        style='display:none'
-      )
-      select.mapper-import-mode(
-        [ngModel]='importMode',
-        (ngModelChange)='setImportMode($event)',
-        title='What Upload does with rows that match a device already in the inventory (same hostname or mgmt IP)'
-      )
-        option(value='add') Import: add new only
-        option(value='upsert') Import: add + update existing
-      button.mapper-btn(
-        type='button',
-        (click)='addManualDevice()'
-      ) + Add Device
-      button.mapper-btn.mapper-btn-auto(
-        type='button',
-        [disabled]='!discoveredDevices.length',
-        title='Match every node to its best inventory device. Confirms before overwriting any existing manual mappings.',
-        (click)='autoMatch(); activeTab = "mapping"; cdr.markForCheck()'
-      ) ⚡ Auto-Match
-      button.mapper-btn(
-        type='button',
-        [disabled]='!discoveredDevices.length',
-        title='Auto-match only nodes that are currently unmapped — preserves manually-set mappings.',
-        (click)='autoMatchMerge(); activeTab = "mapping"; cdr.markForCheck()'
-      ) ⚡+ Match (merge)
+      ) ✕ Stop
+      ng-container(*ngIf='activeTab === "inventory"')
+        span.mapper-bar-sep
+        button.mapper-btn(
+          type='button',
+          (click)='fileInput.click()'
+        ) 📁 Upload CSV/JSON
+        input.mapper-file-input(
+          #fileInput='',
+          type='file',
+          accept='.csv,.json,.txt',
+          (change)='onFileUpload($event)',
+          style='display:none'
+        )
+        select.mapper-import-mode(
+          [ngModel]='importMode',
+          (ngModelChange)='setImportMode($event)',
+          title='What Upload does with rows that match a device already in the inventory (same hostname or mgmt IP)'
+        )
+          option(value='add') Add new only
+          option(value='upsert') Add + update existing
+        button.mapper-btn(
+          type='button',
+          (click)='addManualDevice()'
+        ) + Add Device
+        ng-container(*ngIf='discoveredDevices.length')
+          span.mapper-bar-sep
+          button.mapper-btn(type='button', (click)='exportInventoryCsv()') 📥 CSV
+          button.mapper-btn(type='button', title='Lossless export — preserves interfaces array and round-trips with import', (click)='exportInventoryJson()') 📥 JSON
+          button.mapper-btn(*ngIf='!showClearConfirm', type='button', (click)='clearAllDevices()') Clear All
+          span.mapper-confirm(*ngIf='showClearConfirm')
+            | Clear all?
+            button.mapper-btn(type='button', (click)='confirmClearAll()') Yes
+            button.mapper-btn(type='button', (click)='showClearConfirm = false; cdr.markForCheck()') No
+      ng-container(*ngIf='activeTab === "mapping"')
+        span.mapper-bar-sep
+        button.mapper-btn.mapper-btn-auto(
+          type='button',
+          [disabled]='!discoveredDevices.length || !topologyNodes.length',
+          title='Match every node to its best inventory device. Confirms before overwriting any existing manual mappings.',
+          (click)='autoMatch(); cdr.markForCheck()'
+        ) ⚡ Auto-Match
+        button.mapper-btn(
+          type='button',
+          [disabled]='!discoveredDevices.length || !topologyNodes.length',
+          title='Auto-match only nodes that are currently unmapped — preserves manually-set mappings.',
+          (click)='autoMatchMerge(); cdr.markForCheck()'
+        ) ⚡ Match Unmapped
       span.mapper-status(*ngIf='discoveredDevices.length')
         | {{ discoveredDevices.length }} device{{ discoveredDevices.length === 1 ? '' : 's' }}
-        span(*ngIf='discoveredLinks.length', style='margin-left:6px;color:#60a5fa')
-          | · {{ discoveredLinks.length }} LLDP link{{ discoveredLinks.length === 1 ? '' : 's' }}
+        span(*ngIf='discoveredLinks.length', style='color:#60a5fa')
+          | &nbsp;· {{ discoveredLinks.length }} LLDP link{{ discoveredLinks.length === 1 ? '' : 's' }}
     //- Discovery summary — shown after a discovery completes.
     .mapper-discovery-summary(*ngIf='lastDiscoverySummary')
       | ✓ {{ lastDiscoverySummary }}
@@ -97,14 +112,14 @@
       //- Credential fields are required for BFS, and for inventory mode only
       //- when some devices are missing per-device creds. When every inventory
       //- device already has SSH creds, we skip asking entirely.
-      .mapper-form-row(*ngIf='discoveryMode === "bfs" || !allInventoryHasCreds')
+      .mapper-form-row(*ngIf='discoveryMode === "bfs" || devicesUsingCommon > 0')
         label.mapper-form-label Username
         input.mapper-form-input(
           type='text',
           [(ngModel)]='discoveryForm.username',
           [placeholder]='discoveryMode === "inventory" ? "Fallback SSH username (for devices without creds)" : "SSH username"',
         )
-      .mapper-form-row(*ngIf='discoveryMode === "bfs" || !allInventoryHasCreds')
+      .mapper-form-row(*ngIf='discoveryMode === "bfs" || devicesUsingCommon > 0')
         label.mapper-form-label Password
         input.mapper-form-input(
           type='password',
@@ -114,7 +129,9 @@
       .mapper-form-row(*ngIf='discoveryMode === "inventory"')
         span(style='font-size:11px; color:var(--text-muted); flex:1')
           span(*ngIf='allInventoryHasCreds', style='color:#86efac')
-            | ✓ All {{ discoveredDevices.length }} inventory device{{ discoveredDevices.length === 1 ? '' : 's' }} {{ discoveredDevices.length === 1 ? 'has' : 'have' }} SSH credentials — using them automatically.
+            | ✓ {{ devicesWithCreds }} device(s) use their own login
+            | {{ devicesUsingCommon ? ', ' + devicesUsingCommon + ' use the common login' : '' }}.
+            |  Fill the fields above only to override the common login for this run.
           span(*ngIf='!allInventoryHasCreds')
             | {{ devicesWithCreds }}/{{ discoveredDevices.length }} device(s) have their own SSH credentials.
             |  The fallback above will be used for the remaining {{ discoveredDevices.length - devicesWithCreds }}.
@@ -275,6 +292,25 @@
         .mapper-failure-hint
           | Tip: edit the SSH user/pass inline, or use <strong>Devices → Set SSH Credentials</strong> for bulk updates, then re-run discovery.
 
+      //- Common login: used by every device without its own SSH user/pass.
+      .mapper-common-login
+        span.mapper-common-title(title='Used for every device that has no SSH user/password of its own. Per-device logins in the table always win.') Common login
+        input.mapper-form-input(
+          type='text', placeholder='username', autocomplete='off',
+          [(ngModel)]='commonUser', (ngModelChange)='commonSavedMsg = ""; cdr.markForCheck()'
+        )
+        input.mapper-form-input(
+          type='password', placeholder='password', autocomplete='new-password',
+          [(ngModel)]='commonPass', (ngModelChange)='commonSavedMsg = ""; cdr.markForCheck()'
+        )
+        button.mapper-btn(type='button', [disabled]='!commonLoginDirty', (click)='saveCommonLogin()') Save
+        button.mapper-btn(type='button', *ngIf='hasCommonLogin', (click)='clearCommonLogin()') Clear
+        span.mapper-common-hint(*ngIf='commonSavedMsg') {{ commonSavedMsg }}
+        span.mapper-common-hint(*ngIf='!commonSavedMsg && hasCommonLogin && discoveredDevices.length')
+          | Used for {{ devicesUsingCommon }} of {{ discoveredDevices.length }} device(s); the rest use their own login.
+        span.mapper-common-hint(*ngIf='!commonSavedMsg && !hasCommonLogin')
+          | Optional — fills in for devices with no login of their own.
+
       .mapper-search(*ngIf='discoveredDevices.length')
         input.mapper-form-input(
           type='text',
@@ -283,10 +319,20 @@
           (ngModelChange)='cdr.markForCheck()'
         )
 
-      table.mapper-table(*ngIf='discoveredDevices.length')
+      table.mapper-table.mapper-inv-table(*ngIf='discoveredDevices.length')
+        colgroup
+          col(style='width:32px')
+          col(style='width:36px')
+          col(style='width:22%')
+          col(style='width:18%')
+          col(style='width:12%')
+          col(style='width:13%')
+          col(style='width:12%')
+          col(style='width:12%')
+          col(style='width:64px')
         thead
           tr
-            th(style='width:24px', title='Select for Build Topology')
+            th(title='Select for Build Topology')
               input(
                 type='checkbox',
                 [checked]='allFilteredSelected',
@@ -316,20 +362,23 @@
                 (change)='toggleDeviceSelection(dev)'
               )
             td {{ i + 1 }}
-            td.hostname-cell
-              //- SSH status pill — shows the result of the most recent discovery probe.
-              //- Renders even before a probe (status='unknown') so the column stays aligned.
-              span.ssh-pill(
-                *ngIf='dev.lastProbe',
-                [class]='"ssh-pill-" + (dev.lastProbe?.status === "ok" ? "ok" : (dev.lastProbe?.cause || "other"))',
-                [title]='probeTooltip(dev)'
-              )
-                | {{ dev.lastProbe?.status === 'ok' ? '✓' : dev.lastProbe?.cause === 'auth' ? '🔒' : dev.lastProbe?.cause === 'unreachable' ? '🚫' : '✗' }}
-              input.mapper-inline-edit(
-                type='text',
-                [value]='dev.hostname',
-                (blur)='saveDeviceEdit(dev, "hostname", $event)'
-              )
+            td
+              .hostname-cell
+                //- SSH status pill — result of the most recent discovery probe.
+                //- An empty slot of the same width keeps unprobed rows aligned.
+                span.ssh-pill(
+                  *ngIf='dev.lastProbe',
+                  [class]='"ssh-pill ssh-pill-" + (dev.lastProbe?.status === "ok" ? "ok" : (dev.lastProbe?.cause || "other"))',
+                  [title]='probeTooltip(dev)'
+                )
+                  | {{ dev.lastProbe?.status === 'ok' ? '✓' : dev.lastProbe?.cause === 'auth' ? '🔒' : dev.lastProbe?.cause === 'unreachable' ? '🚫' : '✗' }}
+                span.ssh-pill.ssh-pill-none(*ngIf='!dev.lastProbe', title='Not probed yet')
+                input.mapper-inline-edit(
+                  type='text',
+                  [value]='dev.hostname',
+                  [title]='dev.hostname',
+                  (blur)='saveDeviceEdit(dev, "hostname", $event)'
+                )
             td
               input.mapper-inline-edit(
                 type='text',
@@ -353,12 +402,15 @@
               input.mapper-inline-edit(
                 type='text',
                 [value]='dev.sshUsername || ""',
+                [placeholder]='hasCommonLogin ? "common" : ""',
+                [title]='dev.sshUsername ? "Device-specific login" : hasCommonLogin ? "Empty — uses the common login" : "Empty — no login"',
                 (blur)='saveDeviceEdit(dev, "sshUsername", $event)'
               )
             td
               input.mapper-inline-edit(
                 type='password',
                 [value]='dev.sshPassword || ""',
+                [placeholder]='hasCommonLogin ? "common" : ""',
                 (blur)='saveDeviceEdit(dev, "sshPassword", $event)'
               )
             td
@@ -378,7 +430,15 @@
           [(ngModel)]='mappingSearchQuery',
           (ngModelChange)='cdr.markForCheck()'
         )
-      table.mapper-table
+      .mapper-empty(*ngIf='!topologyNodes.length')
+        p No routers, switches or firewalls on the canvas yet.
+        p
+          | Build them from the inventory first (
+          strong Device Inventory → Build Topology
+          | ), or add devices to the canvas, then match them to physical devices here.
+        .mapper-sample-btns
+          button.mapper-btn(type='button', (click)='activeTab = "inventory"; cdr.markForCheck()') Go to Device Inventory
+      table.mapper-table(*ngIf='topologyNodes.length')
         thead
           tr
             th Topology Node
@@ -428,78 +488,62 @@
               | {{ mappings.has(node.id) ? 'Mapped' : 'Unmapped' }}
 
     .mapper-footer
-      span.mapper-summary(*ngIf='activeTab === "inventory"') {{ discoveredDevices.length }} devices in inventory
-      span.mapper-summary(*ngIf='activeTab === "mapping"') {{ mappings.size }}/{{ topologyNodes.length }} nodes mapped
-      .mapper-footer-actions
-        //- Selection-count chip — only shown while user has a checkbox selection
+      //- Inventory: selection actions on the left, build actions on the right.
+      ng-container(*ngIf='activeTab === "inventory"')
+        span.mapper-summary(*ngIf='!selectedDeviceHosts.size') {{ discoveredDevices.length }} device{{ discoveredDevices.length === 1 ? '' : 's' }}
         span.mapper-selection-chip(
-          *ngIf='activeTab === "inventory" && selectedDeviceHosts.size > 0',
+          *ngIf='selectedDeviceHosts.size > 0',
           title='Click to clear selection',
           (click)='clearDeviceSelection()'
-        )
-          | {{ selectedDeviceHosts.size }} of {{ discoveredDevices.length }} selected ✕
-        //- Bulk-delete the checkbox-selected devices (and their LLDP links).
-        //- Tip: use the search filter + select-all to delete by pattern in one click.
+        ) {{ selectedDeviceHosts.size }} of {{ discoveredDevices.length }} selected ✕
         button.mapper-btn(
-          *ngIf='activeTab === "inventory" && selectedDeviceHosts.size > 0',
+          *ngIf='selectedDeviceHosts.size > 0',
           type='button',
           title='Set vendor, model or login on every selected device',
           (click)='openBulkEdit()'
-        ) ✎ Edit Selected ({{ selectedDeviceHosts.size }})
+        ) ✎ Edit
         button.mapper-btn.mapper-btn-delete-sel(
-          *ngIf='activeTab === "inventory" && selectedDeviceHosts.size > 0',
+          *ngIf='selectedDeviceHosts.size > 0',
           type='button',
           title='Remove the selected device(s) and any LLDP link(s) touching them. Tip: use the search filter + select-all to bulk-delete by pattern.',
           (click)='deleteSelected()'
-        ) 🗑 Delete Selected ({{ selectedDeviceHosts.size }})
-        button.mapper-btn.mapper-btn-apply(
-          *ngIf='activeTab === "inventory" && discoveredDevices.length',
-          type='button',
-          [title]='(selectedDeviceHosts.size > 0 ? "Build topology from the " + selectedDeviceHosts.size + " selected device(s)" : "Create a topology node for every discovered device") + (includeLldpLinks ? " + the LLDP links between them" : ". LLDP links skipped — nodes land isolated for manual wiring") + ". Adds to the current canvas."',
-          (click)='buildTopologyFromDiscovery(false)'
-        ) 🔗 Build Topology{{ selectedDeviceHosts.size > 0 ? ' (' + selectedDeviceHosts.size + ')' : '' }}
-        //- ── Include-LLDP-links toggle ──────────────────────────────────────
-        //- Affects BOTH 🔗 Build Topology and ⟳ Replace & Build. When off,
-        //- discovered devices land as isolated nodes and the user wires the
-        //- topology themselves — useful when LLDP coverage is partial or
-        //- when starting from a clean design.
-        label.mapper-link-toggle(
-          *ngIf='activeTab === "inventory" && discoveredDevices.length',
-          [title]='includeLldpLinks ? "Auto-draw LLDP links between built devices. Uncheck to add devices only and wire manually." : "LLDP links will NOT be drawn — devices land isolated. Check to auto-draw LLDP adjacencies."'
-        )
-          input(
-            type='checkbox',
-            [checked]='includeLldpLinks',
-            (change)='includeLldpLinks = $any($event.target).checked; cdr.markForCheck()'
+        ) 🗑 Delete
+        span.mapper-footer-spacer
+        ng-container(*ngIf='discoveredDevices.length')
+          //- Affects BOTH Build Topology and Replace & Build. When off,
+          //- devices land as isolated nodes for manual wiring.
+          label.mapper-link-toggle(
+            [title]='includeLldpLinks ? "Auto-draw LLDP links between built devices. Uncheck to add devices only and wire manually." : "LLDP links will NOT be drawn — devices land isolated. Check to auto-draw LLDP adjacencies."'
           )
-          span.mapper-link-toggle-label LLDP links
-        //- Replace & Build — wipes the current canvas, then populates it
-        //- with the discovered devices + LLDP links in one shot (or devices
-        //- only if the LLDP-links toggle is off). Distinct from "Build
-        //- Topology" which is additive (keeps existing nodes).
-        button.mapper-btn(
-          *ngIf='activeTab === "inventory" && discoveredDevices.length',
-          type='button',
-          [title]='(selectedDeviceHosts.size > 0 ? "Wipe the current canvas, then build from the " + selectedDeviceHosts.size + " selected device(s)" : "Wipe the current canvas, then rebuild from the " + discoveredDevices.length + " discovered device(s)") + (includeLldpLinks ? " + their LLDP links" : ". LLDP links skipped — nodes land isolated for manual wiring")',
-          (click)='buildTopologyFromDiscovery(true)'
-        ) ⟳ Replace &amp; Build{{ selectedDeviceHosts.size > 0 ? ' (' + selectedDeviceHosts.size + ')' : '' }}
-        button.mapper-btn(*ngIf='activeTab === "inventory" && discoveredDevices.length', type='button', (click)='exportInventoryCsv()') 📥 Export CSV
-        button.mapper-btn(*ngIf='activeTab === "inventory" && discoveredDevices.length', type='button', title='Lossless export — preserves interfaces array and round-trips with import', (click)='exportInventoryJson()') 📥 Export JSON
-        button.mapper-btn(*ngIf='activeTab === "inventory" && discoveredDevices.length && !showClearConfirm', (click)='clearAllDevices()') Clear All
-        span.mapper-confirm(*ngIf='showClearConfirm')
-          | Are you sure?
-          button.mapper-btn(type='button', (click)='confirmClearAll()') Yes, clear
-          button.mapper-btn(type='button', (click)='showClearConfirm = false; cdr.markForCheck()') No
-        button.mapper-btn(type='button', (click)='close()') Cancel
+            input(
+              type='checkbox',
+              [checked]='includeLldpLinks',
+              (change)='includeLldpLinks = $any($event.target).checked; cdr.markForCheck()'
+            )
+            span.mapper-link-toggle-label LLDP links
+          //- Replace & Build wipes the canvas first; Build Topology adds to it.
+          button.mapper-btn(
+            type='button',
+            [title]='(selectedDeviceHosts.size > 0 ? "Wipe the current canvas, then build from the " + selectedDeviceHosts.size + " selected device(s)" : "Wipe the current canvas, then rebuild from the " + discoveredDevices.length + " discovered device(s)") + (includeLldpLinks ? " + their LLDP links" : ". LLDP links skipped — nodes land isolated for manual wiring")',
+            (click)='buildTopologyFromDiscovery(true)'
+          ) ⟳ Replace &amp; Build
+          button.mapper-btn.mapper-btn-apply(
+            type='button',
+            [title]='(selectedDeviceHosts.size > 0 ? "Build topology from the " + selectedDeviceHosts.size + " selected device(s)" : "Create a topology node for every discovered device") + (includeLldpLinks ? " + the LLDP links between them" : ". LLDP links skipped — nodes land isolated for manual wiring") + ". Adds to the current canvas."',
+            (click)='buildTopologyFromDiscovery(false)'
+          ) 🔗 Build Topology{{ selectedDeviceHosts.size > 0 ? ' (' + selectedDeviceHosts.size + ')' : '' }}
+        button.mapper-btn(type='button', (click)='close()') Close
+      ng-container(*ngIf='activeTab === "mapping"')
+        span.mapper-summary {{ mappings.size }}/{{ topologyNodes.length }} nodes mapped
+        span.mapper-footer-spacer
+        button.mapper-btn(type='button', (click)='close()') Close
         button.mapper-btn.mapper-btn-apply(
-          *ngIf='activeTab === "mapping"',
           type='button',
           title='Save mappings to topology (SSH creds + mgmt IP + vendor). Does not push configs.',
           [disabled]='!mappings.size',
           (click)='applyMapping()'
         ) Apply Mapping
         button.mapper-btn.mapper-btn-push(
-          *ngIf='activeTab === "mapping"',
           type='button',
           title='Apply mapping, then push startup configs to mapped devices via SSH.',
           [disabled]='!mappings.size',

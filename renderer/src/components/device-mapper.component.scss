@@ -13,9 +13,9 @@
   background: var(--bg-app, #0d1117);
   border: 1px solid var(--border, #333);
   border-radius: 12px;
-  width: 860px;
+  width: 1120px;
   max-width: 95vw;
-  max-height: 85vh;
+  max-height: 88vh;
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
@@ -75,8 +75,17 @@
   padding: 10px 20px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   border-bottom: 1px solid var(--border, #333);
+}
+
+// Thin vertical divider between toolbar groups.
+.mapper-bar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 4px;
+  background: var(--border, #333);
 }
 
 .mapper-empty {
@@ -99,7 +108,7 @@
   background: transparent;
   color: var(--text, #e0e0e0);
   font-size: 11px;
-  max-width: 150px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   &:hover { border-color: var(--border, #333); background: var(--bg-input, #0a1120); }
@@ -158,6 +167,8 @@
 
 .mapper-btn {
   padding: 5px 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
   border-radius: 6px;
   border: 1px solid var(--border, #333);
   background: transparent;
@@ -206,6 +217,7 @@
   font-size: 11px;
   color: var(--text-muted);
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .mapper-discovery-summary {
@@ -258,6 +270,14 @@
   }
 }
 
+// Inventory table: fixed column widths (set by the <colgroup>) so long
+// hostnames get the space instead of every column sizing to its content.
+.mapper-inv-table {
+  table-layout: fixed;
+  td { max-width: none; }
+  .mapper-inline-edit { width: 100%; }
+}
+
 .mapper-row {
   transition: background 0.1s;
   &:hover { background: var(--bg-hover, #1a1a2e); }
@@ -296,13 +316,16 @@
   border-top: 1px solid var(--border, #333);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
+
+.mapper-footer-spacer { flex: 1; }
 
 .mapper-summary {
   font-size: 12px;
   color: var(--text-muted);
-  flex: 1;
+  white-space: nowrap;
 }
 
 .mapper-footer-actions {
@@ -311,12 +334,25 @@
   gap: 8px;
 }
 
+.mapper-common-login {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  input.mapper-form-input { width: 160px; flex: 0 0 auto; }
+}
+.mapper-common-title { font-size: 12px; font-weight: 600; }
+.mapper-common-hint { font-size: 11px; color: var(--text-muted, #94a3b8); }
+
 .mapper-search {
   padding: 6px 12px;
   input { width: 100%; }
 }
 
 .mapper-confirm {
+  white-space: nowrap;
   font-size: 11px;
   color: #ef4444;
   display: inline-flex;
@@ -402,6 +438,8 @@
 // in the actions bar. Visually anchored to the build buttons so the user
 // understands which buttons the checkbox affects.
 .mapper-link-toggle {
+  white-space: nowrap;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -433,6 +471,8 @@
 
 // Selection-count chip in the footer — clickable to clear the selection.
 .mapper-selection-chip {
+  white-space: nowrap;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -544,8 +584,10 @@
   display: flex;
   align-items: center;
   gap: 0;
+  min-width: 0;
 }
 .hostname-cell .mapper-inline-edit { flex: 1; }
+.ssh-pill.ssh-pill-none { visibility: hidden; flex: 0 0 auto; }
 
 // Row tints — subtle so the pill is the primary cue but the row is scannable.
 .mapper-row-ssh-fail {

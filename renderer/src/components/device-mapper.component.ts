@@ -8,6 +8,7 @@ import { InventoryService } from '../services/inventory.service'
 import { isValidMgmtAddress } from '../services/address-validators'
 import { parseInventoryCsv, parseInventoryJson, mergeInventory, bulkEditInventory, ImportMode } from '../services/inventory-import'
 import { credentialStore } from '../services/credential-store'
+import type { CredentialProfile } from '../services/inventory-creds'
 
 interface MappingEntry {
     hostname: string
@@ -370,6 +371,86 @@ export class DeviceMapperComponent implements OnInit {
             n.type === 'router' || n.type === 'switch' || n.type === 'firewall'
         )
         this._loadInventory().then(() => this._rehydrateExistingMappings())
+        void credentialStore.ensureLoaded().then(() => this._loadCommonLogin())
+    }
+
+    // ── Common login ─────────────────────────────────────────────────────
+    // One username/password for every device that has no login of its own.
+    // Stored as the app's default credential profile, so the same fallback
+    // applies to discovery here AND to pushes/polls from topology nodes;
+    // the password is encrypted at rest like any other profile.
+
+    commonUser = ''
+    commonPass = ''
+    commonSavedMsg = ''
+
+    private get _commonProfile (): CredentialProfile | undefined {
+        return credentialStore.profiles.find(p => p.isDefault)
+    }
+
+    private _loadCommonLogin (): void {
+        const p = this._commonProfile
+        this.commonUser = p?.username ?? ''
+        this.commonPass = p?.password ?? ''
+        this.cdr.markForCheck()
+    }
+
+    /** A complete saved common login (both fields). */
+    get hasCommonLogin (): boolean {
+        const p = this._commonProfile
+        return !!(p?.username?.trim() && p?.password)
+    }
+
+
+    get commonLoginDirty (): boolean {
+        const p = this._commonProfile
+        return this.commonUser.trim() !== (p?.username ?? '') || this.commonPass !== (p?.password ?? '')
+    }
+
+    async saveCommonLogin (): Promise<void> {
+        const username = this.commonUser.trim()
+        if (!username || !this.commonPass) {
+            this.commonSavedMsg = 'Enter both a username and a password.'
+            this.cdr.markForCheck()
+            return
+        }
+        const existing = this._commonProfile
+        const profiles = existing
+            ? credentialStore.profiles.map(p => p.id === existing.id ? { ...p, username, password: this.commonPass } : p)
+            : [...credentialStore.profiles, {
+                id: `common-${Date.now().toString(36)}`, name: 'Common login', username, password: this.commonPass, isDefault: true,
+            }]
+        await credentialStore.saveProfiles(profiles)
+        this.commonUser = username
+        this.commonSavedMsg = `Saved — used for ${this.devicesUsingCommon} device(s) without their own login.`
+        this.cdr.markForCheck()
+    }
+
+    async clearCommonLogin (): Promise<void> {
+        const existing = this._commonProfile
+        if (existing) {
+            // Keep the profile (nodes may reference it by id); just stop it being the default.
+            await credentialStore.saveProfiles(credentialStore.profiles.map(p => p.id === existing.id ? { ...p, isDefault: false } : p))
+        }
+        this.commonUser = ''
+        this.commonPass = ''
+        this.commonSavedMsg = 'Common login cleared.'
+        this.cdr.markForCheck()
+    }
+
+    /** Devices without a full per-device login (they fall back to the common one). */
+    get devicesUsingCommon (): number {
+        return this.discoveredDevices.filter(d => !d.sshUsername || !d.sshPassword).length
+    }
+
+    /** Fallback for devices without their own login: what the user typed in
+     *  the Discover form this run, else the saved common login. */
+    private _fallbackLogin (): { username: string; password: string } {
+        const p = this._commonProfile
+        return {
+            username: this.discoveryForm.username || p?.username || '',
+            password: this.discoveryForm.password || p?.password || '',
+        }
     }
 
     /**
@@ -729,7 +810,7 @@ export class DeviceMapperComponent implements OnInit {
      *  fallback fields in the Discover form are unnecessary. */
     get allInventoryHasCreds (): boolean {
         return this.discoveredDevices.length > 0 &&
-               this.devicesWithCreds === this.discoveredDevices.length
+               (this.devicesWithCreds === this.discoveredDevices.length || this.hasCommonLogin)
     }
 
     /** Opens the inline discovery form (pre-filling saved prefs) and lets the
@@ -743,6 +824,12 @@ export class DeviceMapperComponent implements OnInit {
             this.discoveryForm.host = await api?.prefGet?.('discovery-host') ?? ''
             this.discoveryForm.username = await api?.prefGet?.('discovery-user') ?? ''
             this.discoveryForm.password = ''
+            // Pre-fill from the common login so BFS works without retyping.
+            const common = this._commonProfile
+            if (common?.username && common.password && (!this.discoveryForm.username || this.discoveryForm.username === common.username)) {
+                this.discoveryForm.username = common.username
+                this.discoveryForm.password = common.password
+            }
             this.discoveryMode = this.discoveredDevices.length > 0 ? 'inventory' : 'bfs'
             this.showDiscoveryForm = true
             this.discoveryError = ''
@@ -757,11 +844,12 @@ export class DeviceMapperComponent implements OnInit {
             // in inventory is missing its own creds.
             const devicesMissingCreds = this.discoveredDevices.length - this.devicesWithCreds
             const needsFallback = devicesMissingCreds > 0
-            if (needsFallback && (!this.discoveryForm.username || !this.discoveryForm.password)) {
+            const fb = this._fallbackLogin()
+            if (needsFallback && (!fb.username || !fb.password)) {
                 this.discoveryError =
                     `${devicesMissingCreds} of ${this.discoveredDevices.length} device(s) have no SSH ` +
-                    `credentials — enter fallback username/password for those, or cancel and fill them in ` +
-                    `the inventory table first.`
+                    `credentials — set a Common login (above the device table), enter a fallback ` +
+                    `username/password here, or fill them in per device.`
                 this.cdr.markForCheck()
                 return
             }
@@ -940,8 +1028,7 @@ export class DeviceMapperComponent implements OnInit {
         // user/pass act as a fallback for devices missing creds. Only raise
         // the form when there's NO usable path for at least one device IN
         // THE SCOPED SUBSET — devices outside the scope are irrelevant.
-        const seedUser = this.discoveryForm.username
-        const seedPass = this.discoveryForm.password
+        const { username: seedUser, password: seedPass } = this._fallbackLogin()
         const haveFallback = !!(seedUser && seedPass)
         const devicesWithoutCreds = probeTargets.filter(d => !d.sshUsername || !d.sshPassword)
         if (devicesWithoutCreds.length > 0 && !haveFallback) {
@@ -953,8 +1040,8 @@ export class DeviceMapperComponent implements OnInit {
                 : ''
             this.discoveryError =
                 `${devicesWithoutCreds.length} of ${probeTargets.length} device(s) have no SSH ` +
-                `credentials${scopeNote}. Enter a fallback username/password to use for those, or cancel and fill the ` +
-                `creds into the inventory table first.`
+                `credentials${scopeNote}. Set a Common login (above the device table), enter a fallback ` +
+                `username/password, or fill them in per device.`
             this.cdr.markForCheck()
             return
         }
@@ -977,6 +1064,7 @@ export class DeviceMapperComponent implements OnInit {
                     mgmtIp: d.mgmtIp,
                     sshUsername: d.sshUsername,
                     sshPassword: d.sshPassword,
+                    vendor: d.vendor,
                 })),
                 {
                     fallbackUsername: seedUser,

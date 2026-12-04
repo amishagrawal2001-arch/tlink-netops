@@ -114,7 +114,7 @@
       .help-section-body(*ngIf='isSectionOpen("templates")')
         p
           strong Templates
-          |  (File → Templates): 121 preconfigured topologies across multiple categories. Click a card to load it (replaces the current topology). Filter by category:
+          |  (Simulate → Templates): 121 preconfigured topologies across multiple categories. Click a card to load it (replaces the current topology). Filter by category:
         ul
           li
             span.help-tag General
@@ -147,7 +147,7 @@
 
         p
           strong Build Custom
-          |  (File → Build Custom): A 4-step wizard to design a custom topology from scratch.
+          |  (Simulate → Build Custom): A 4-step wizard to design a custom topology from scratch.
         p
           strong Step 1 — Nodes:
           |  Add role groups (spine, leaf, border-leaf, super-spine, tor, gateway, core, aggregation, access, custom). Set count (1–64), vendor, model, speed (10M–800G), and port count (2–128) per group.
@@ -303,20 +303,20 @@
           | . Active views are highlighted. VLAN, BGP, and Flows are mutually exclusive. The bar only appears when the topology has nodes.
         p
           strong Auto-Layout
-          |  (View menu) — four layout algorithms:
+          |  (Devices menu → Layout) — four layout algorithms:
         ul
           li
-            span.help-tag Force-Directed
-            |  — Fruchterman-Reingold physics simulation. Nodes repel, links attract. Good for general-purpose organic layouts.
+            span.help-tag Hierarchical (tiers)
+            |  — Tier rows (super-spine → spine → leaf → ToR) with a barycenter sort to minimize link crossings. Best for datacenter spine-leaf fabrics.
           li
-            span.help-tag Hierarchical
-            |  — Sugiyama-style layered layout. Multi-source BFS assigns nodes to layers by role (super-spine → spine → leaf → access). Barycenter heuristic minimizes link crossings. Best for datacenter spine-leaf fabrics.
+            span.help-tag Force-directed
+            |  — Spring simulation: connected nodes pull together, all nodes repel. Best for non-hierarchical fabrics.
           li
-            span.help-tag Radial
-            |  — Places the highest-degree node at center, BFS rings radiate outward. Ideal for hub-spoke or star topologies.
+            span.help-tag Circular
+            |  — Evenly spaced ring. Good for small rings and hub-spoke topologies.
           li
             span.help-tag Grid
-            |  — Sorts nodes by type and label, arranges in a uniform grid. Useful for inventory-style views.
+            |  — Square grid in row-major order, ignoring links. Useful for inventory-style views.
         p
           strong Traffic Flow Visualization
           |  (View menu →

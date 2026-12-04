@@ -121,16 +121,6 @@
         (mouseenter)='onMenuEnter("file")'
       ) File
       .menu-dropdown(*ngIf='openMenu === "file"')
-        button.menu-item(type='button', (click)='newTopology(); closeMenus()')
-          span.mi-icon +
-          span.mi-label New Topology
-        button.menu-item(type='button', (click)='openTemplates(); closeMenus()')
-          span.mi-icon ▤
-          span.mi-label Templates…
-        button.menu-item(type='button', (click)='openBuilder(); closeMenus()')
-          span.mi-icon ⬡
-          span.mi-label Build Custom…
-        .menu-sep
         button.menu-item(type='button', (click)='saveTopology(); closeMenus()')
           span.mi-icon ↓
           span.mi-label Save
@@ -310,21 +300,6 @@
           span.mi-check {{ gridSize === 'large' ? '✓' : '' }}
           span.mi-label   Grid: Large
 
-        //- ── Quick auto-layout (older algorithms; canonical layout sub-menu lives under Devices) ──
-        .menu-item-divider
-        .menu-item-section Quick Layout
-        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='autoLayout("hierarchical"); closeMenus()')
-          span.mi-icon ⊟
-          span.mi-label Hierarchical
-        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='autoLayout("force"); closeMenus()')
-          span.mi-icon ⊛
-          span.mi-label Force
-        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='autoLayout("radial"); closeMenus()')
-          span.mi-icon ◎
-          span.mi-label Radial
-        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='autoLayout("grid"); closeMenus()')
-          span.mi-icon ⊞
-          span.mi-label Grid
 
     //- ── Devices ──────────────────────────
     .menu-item-wrap
@@ -580,6 +555,16 @@
         (mouseenter)='onMenuEnter("simulate")'
       ) Simulate
       .menu-dropdown(*ngIf='openMenu === "simulate"')
+        button.menu-item(type='button', (click)='newTopology(); closeMenus()')
+          span.mi-icon +
+          span.mi-label New Topology
+        button.menu-item(type='button', (click)='openTemplates(); closeMenus()')
+          span.mi-icon ▤
+          span.mi-label Templates…
+        button.menu-item(type='button', (click)='openBuilder(); closeMenus()')
+          span.mi-icon ⬡
+          span.mi-label Build Custom…
+        .menu-sep
         button.menu-item(type='button', [disabled]='nodeCount === 0 || runningCount === nodeCount', (click)='startAll(); closeMenus()')
           span.mi-dot.dot-running
           span.mi-label Start All Nodes

@@ -290,6 +290,55 @@ function _spawnDetached (cmd: string, args: string[]): void {
     child.unref()
 }
 
+/**
+ * Background drop-in for spawnSync: same result shape (status / stdout /
+ * stderr / error / signal) and the same options callers already pass
+ * (timeout, env, cwd, input, encoding, stdio), but the main process keeps
+ * serving IPC while it runs. With a remote compute host every docker call
+ * is an SSH round-trip, so a synchronous spawn froze the whole app.
+ */
+function _run (cmd: string, args: readonly string[], opts: {
+    timeout?: number; env?: NodeJS.ProcessEnv | Record<string, string>; cwd?: string; input?: string | Buffer;
+    encoding?: string; stdio?: unknown; maxBuffer?: number; shell?: boolean;
+} = {}): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error & { code?: string }; signal: NodeJS.Signals | null }> {
+    return new Promise(resolve => {
+        let child: ReturnType<typeof spawn>
+        try {
+            child = spawn(cmd, args as string[], {
+                cwd: opts.cwd, env: (opts.env ?? process.env) as NodeJS.ProcessEnv, stdio: 'pipe', shell: opts.shell,
+            })
+        } catch (err) {
+            resolve({ status: null, stdout: '', stderr: '', error: err as Error, signal: null })
+            return
+        }
+        let stdout = ''
+        let stderr = ''
+        let settled = false
+        const done = (r: { status: number | null; error?: Error & { code?: string }; signal: NodeJS.Signals | null }): void => {
+            if (settled) { return }
+            settled = true
+            if (timer) { clearTimeout(timer) }
+            resolve({ stdout, stderr, ...r })
+        }
+        const timer = opts.timeout ? setTimeout(() => {
+            try { child.kill('SIGKILL') } catch { /* already gone */ }
+            const e = new Error(`${cmd} timed out after ${opts.timeout}ms`) as Error & { code?: string }
+            e.code = 'ETIMEDOUT'
+            done({ status: null, error: e, signal: 'SIGKILL' })
+        }, opts.timeout) : null
+        child.stdout?.on('data', (d: Buffer) => { stdout += d.toString() })
+        child.stderr?.on('data', (d: Buffer) => { stderr += d.toString() })
+        child.on('error', err => done({ status: null, error: err, signal: null }))
+        child.on('close', (code, signal) => done({ status: code, signal }))
+        if (opts.input != null) {
+            child.stdin?.on('error', () => { /* child exited before reading stdin */ })
+            child.stdin?.end(opts.input)
+        } else {
+            child.stdin?.end()
+        }
+    })
+}
+
 /** Async spawn that doesn't block the Electron main process */
 function _spawnAsync (cmd: string, args: string[], opts?: { timeout?: number; env?: NodeJS.ProcessEnv }): Promise<{ status: number; stdout: string; stderr: string }> {
     return new Promise(resolve => {
@@ -2001,7 +2050,7 @@ ipcMain.handle('clab-server-resources', async (): Promise<ClabServerResourcesRes
         // Container count
         let containers = 0
         try {
-            const ps = spawnSync('docker', ['ps', '-q'], { encoding: 'utf8', timeout: 5_000 })
+            const ps = await _run('docker', ['ps', '-q'], { encoding: 'utf8', timeout: 5_000 })
             if (ps.status === 0) {
                 containers = ps.stdout.trim().split('\n').filter(Boolean).length
             }
@@ -2013,7 +2062,7 @@ ipcMain.handle('clab-server-resources', async (): Promise<ClabServerResourcesRes
         if (process.platform === 'linux') {
             kvm = fs.existsSync('/dev/kvm')
             try {
-                const vl = spawnSync('virsh', ['list', '--state-running', '--name'], { encoding: 'utf8', timeout: 5_000 })
+                const vl = await _run('virsh', ['list', '--state-running', '--name'], { encoding: 'utf8', timeout: 5_000 })
                 if (vl.status === 0) { vms = vl.stdout.trim().split('\n').filter(Boolean).length }
             } catch { /* ignore */ }
         } else if (process.platform === 'darwin') {
@@ -2613,7 +2662,7 @@ ipcMain.handle('clab-start-docker', async () => {
         // Linux: try systemctl
         const systemctlCheck = spawnSync('which', ['systemctl'], { stdio: 'ignore', timeout: 3_000 })
         if (systemctlCheck.status === 0) {
-            const startResult = spawnSync('sudo', ['systemctl', 'start', 'docker'], {
+            const startResult = await _run('sudo', ['systemctl', 'start', 'docker'], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 15_000,
             })
             if (startResult.status === 0) {
@@ -2632,12 +2681,12 @@ ipcMain.handle('clab-auto-install', async () => {
     try {
         // ── macOS / Windows: pull containerlab Docker image (no native binary) ──
         if (process.platform === 'darwin' || process.platform === 'win32') {
-            const dockerCheck = spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 5_000, env: _dockerEnv() })
+            const dockerCheck = await _run('docker', ['info'], { stdio: 'ignore', timeout: 5_000, env: _dockerEnv() })
             if (dockerCheck.status !== 0) {
                 return { ok: false, message: 'Docker must be running first. Start Docker, then try Install again.' }
             }
 
-            const pullResult = spawnSync('docker', ['pull', CLAB_DOCKER_IMAGE], {
+            const pullResult = await _run('docker', ['pull', CLAB_DOCKER_IMAGE], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 180_000, env: _dockerEnv(),
             })
 
@@ -2652,7 +2701,7 @@ ipcMain.handle('clab-auto-install', async () => {
         const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
 
         // Step 1: Get latest release tag
-        const tagResult = spawnSync('curl', [
+        const tagResult = await _run('curl', [
             '-sL', '-H', 'Accept: application/json',
             'https://api.github.com/repos/srl-labs/containerlab/releases/latest',
         ], { encoding: 'utf8', timeout: 15_000 })
@@ -2678,7 +2727,7 @@ ipcMain.handle('clab-auto-install', async () => {
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tlink-clab-install-'))
         const tmpFile = path.join(tmpDir, 'containerlab.tar.gz')
 
-        const dlResult = spawnSync('curl', ['-sL', '-o', tmpFile, downloadUrl], {
+        const dlResult = await _run('curl', ['-sL', '-o', tmpFile, downloadUrl], {
             encoding: 'utf8', timeout: 120_000,
         })
 
@@ -2701,7 +2750,7 @@ ipcMain.handle('clab-auto-install', async () => {
 
         // Step 3: Extract the binary
         fs.mkdirSync(CLAB_BIN_DIR, { recursive: true })
-        const tarResult = spawnSync('tar', ['-xzf', tmpFile, '-C', CLAB_BIN_DIR, 'containerlab'], {
+        const tarResult = await _run('tar', ['-xzf', tmpFile, '-C', CLAB_BIN_DIR, 'containerlab'], {
             encoding: 'utf8', timeout: 30_000,
         })
 
@@ -2715,7 +2764,7 @@ ipcMain.handle('clab-auto-install', async () => {
         fs.chmodSync(CLAB_BIN_PATH, 0o755)
 
         // Verify
-        const verifyResult = spawnSync(CLAB_BIN_PATH, ['version'], { encoding: 'utf8', timeout: 5_000, stdio: 'pipe' })
+        const verifyResult = await _run(CLAB_BIN_PATH, ['version'], { encoding: 'utf8', timeout: 5_000, stdio: 'pipe' })
         if (verifyResult.status === 0) {
             const vLine = verifyResult.stdout?.trim().split('\n')[0] || `containerlab v${version}`
             return { ok: true, message: `Installed ${vLine} to ${CLAB_BIN_DIR}` }
@@ -2736,8 +2785,9 @@ ipcMain.handle('clab-check-images', async (_event, rawPayload: unknown) => {
     if (!Array.isArray(imageNames)) { return { images: [], hostArch: '' } }
 
     // Detect host architecture (what Docker's VM is running)
-    const hostArchResult = spawnSync('docker', ['info', '--format', '{{.Architecture}}'], {
-        stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: _dockerEnv(),
+    // Async — a synchronous spawn over a remote DOCKER_HOST freezes the main process.
+    const hostArchResult = await _spawnAsync('docker', ['info', '--format', '{{.Architecture}}'], {
+        timeout: 15_000, env: _dockerEnv() as NodeJS.ProcessEnv,
     })
     const hostArch = hostArchResult.stdout?.trim() || process.arch  // e.g. "aarch64", "x86_64"
 
@@ -2748,11 +2798,11 @@ ipcMain.handle('clab-check-images', async (_event, rawPayload: unknown) => {
         return lower
     }
 
-    const dockerEnv = _dockerEnv()
+    const dockerEnv = _dockerEnv() as NodeJS.ProcessEnv
     // Helper: list all tags for a given repo name (increased timeout for remote SSH)
-    const _listRepoTags = (repoName: string): string[] => {
-        const ls = spawnSync('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}', repoName], {
-            stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: dockerEnv,
+    const _listRepoTags = async (repoName: string): Promise<string[]> => {
+        const ls = await _spawnAsync('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}', repoName], {
+            timeout: 15_000, env: dockerEnv,
         })
         if (ls.status !== 0 || !ls.stdout.trim()) { return [] }
         return ls.stdout.trim().split('\n').filter(t => t && !t.endsWith(':<none>'))
@@ -2762,8 +2812,8 @@ ipcMain.handle('clab-check-images', async (_event, rawPayload: unknown) => {
     for (const img of imageNames) {
         const name = String(img)
         const repoName = name.split(':')[0]
-        const check = spawnSync('docker', ['image', 'inspect', name, '--format', '{{.Size}}||{{.Architecture}}||{{.Os}}'], {
-            stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: dockerEnv,
+        const check = await _spawnAsync('docker', ['image', 'inspect', name, '--format', '{{.Size}}||{{.Architecture}}||{{.Os}}'], {
+            timeout: 15_000, env: dockerEnv,
         })
         if (check.status === 0) {
             // Exact tag found
@@ -2773,17 +2823,17 @@ ipcMain.handle('clab-check-images', async (_event, rawPayload: unknown) => {
             const imageArch = (parts[1] ?? '').trim()
             const archMismatch = !!imageArch && normalizeArch(imageArch) !== normalizeArch(hostArch)
             // Also check if other tags of the same repo exist
-            const allTags = _listRepoTags(repoName)
+            const allTags = await _listRepoTags(repoName)
             const otherTags = allTags.length > 1 ? allTags : undefined
             results.push({ name, available: true, size: sizeMB, arch: imageArch, archMismatch, alternativeTags: otherTags })
         } else {
             // Exact tag not found — check if any image with same repo name exists
-            const allTags = _listRepoTags(repoName)
+            const allTags = await _listRepoTags(repoName)
             if (allTags.length > 0) {
                 // Use the first available tag as the match
                 const firstTag = allTags[0]
-                const inspectFirst = spawnSync('docker', ['image', 'inspect', firstTag, '--format', '{{.Size}}||{{.Architecture}}'], {
-                    stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: dockerEnv,
+                const inspectFirst = await _spawnAsync('docker', ['image', 'inspect', firstTag, '--format', '{{.Size}}||{{.Architecture}}'], {
+                    timeout: 15_000, env: dockerEnv,
                 })
                 let fSize = ''
                 let fArch = ''
@@ -2874,7 +2924,7 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
 
     /** If the loaded image name differs from what the app expects, auto-tag it.
      *  Also applies well-known aliases (e.g. arm64v8/crpd:X → crpd:latest). */
-    const _autoTag = (loadedName: string): string => {
+    const _autoTag = async (loadedName: string): Promise<string> => {
         if (!loadedName) { return loadedName }
 
         const tagsToApply: string[] = []
@@ -2904,7 +2954,7 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
 
         let primaryTag = loadedName
         for (const tag of tagsToApply) {
-            const tagResult = spawnSync('docker', ['tag', loadedName, tag], {
+            const tagResult = await _run('docker', ['tag', loadedName, tag], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 10_000, env: _dockerEnv(),
             })
             if (tagResult.status === 0 && primaryTag === loadedName) {
@@ -2959,7 +3009,7 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
             const output = loadResult.stdout?.trim() || ''
             const match = output.match(/Loaded image:\s*(.+)/i)
             const rawName = match ? match[1].trim() : ''
-            const imageName = _autoTag(rawName)
+            const imageName = await _autoTag(rawName)
             return { ok: true, message: output || 'Image loaded', imageName }
         }
 
@@ -2975,7 +3025,7 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
                 // Determine if .tgz (gzip) or plain .tar
                 const isGzip = filePath.match(/\.(tgz|gz)$/i)
                 const tarFlags = isGzip ? 'xzf' : 'xf'
-                const extractResult = spawnSync('tar', [tarFlags, filePath, '-C', fixDir], {
+                const extractResult = await _run('tar', [tarFlags, filePath, '-C', fixDir], {
                     stdio: 'pipe', encoding: 'utf8', timeout: 120_000,
                 })
                 if (extractResult.status !== 0) {
@@ -3016,21 +3066,21 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
 
                 // Re-pack and docker load
                 const fixedTar = path.join(fixDir, '__fixed.tar')
-                const packResult = spawnSync('tar', ['cf', fixedTar, '-C', fixDir, '.'], {
+                const packResult = await _run('tar', ['cf', fixedTar, '-C', fixDir, '.'], {
                     stdio: 'pipe', encoding: 'utf8', timeout: 120_000,
                 })
                 if (packResult.status !== 0) {
                     throw new Error(`Repack failed: ${packResult.stderr?.trim() || 'unknown error'}`)
                 }
 
-                const reloadResult = spawnSync('docker', ['load', '-i', fixedTar], {
+                const reloadResult = await _run('docker', ['load', '-i', fixedTar], {
                     stdio: 'pipe', encoding: 'utf8', timeout: 600_000, env: _dockerEnv(),
                 })
                 if (reloadResult.status === 0) {
                     const output = reloadResult.stdout?.trim() || ''
                     const match = output.match(/Loaded image:\s*(.+)/i)
                     const rawName = match ? match[1].trim() : ''
-                    const imageName = _autoTag(rawName)
+                    const imageName = await _autoTag(rawName)
                     return { ok: true, message: `${output} (symlink fix applied)`, imageName }
                 }
                 throw new Error(reloadResult.stderr?.trim() || 'docker load failed after symlink fix')
@@ -3050,7 +3100,7 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
                 .replace(/\.(img|tar|tgz)$/i, '')
                 + ':latest'
 
-        const importResult = spawnSync('docker', ['import', filePath, tag], {
+        const importResult = await _run('docker', ['import', filePath, tag], {
             stdio: 'pipe', encoding: 'utf8', timeout: 600_000, env: _dockerEnv(),
         })
         if (importResult.status === 0) {
@@ -3073,19 +3123,19 @@ ipcMain.handle('clab-load-image', async (_event, rawPayload: unknown) => {
 // ── Docker Image Manager ────────────────────────────────────────────────────
 
 ipcMain.handle('docker-list-images', async () => {
+    // Async on purpose: with a remote compute host every docker call is an
+    // SSH round-trip, and a synchronous spawn would freeze the whole main
+    // process (every other IPC call, including the Containerlab prereq
+    // check) until the last one returned.
     try {
-        const listResult = spawnSync('docker', [
-            'images', '--format', '{{.Repository}}:{{.Tag}}||{{.ID}}||{{.Size}}||{{.CreatedSince}}',
-        ], { stdio: 'pipe', encoding: 'utf8', timeout: 10_000, env: _dockerEnv() })
-
+        const env = _dockerEnv() as NodeJS.ProcessEnv
+        const [listResult, hostArchResult] = await Promise.all([
+            _spawnAsync('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}||{{.ID}}||{{.Size}}||{{.CreatedSince}}'], { timeout: 20_000, env }),
+            _spawnAsync('docker', ['info', '--format', '{{.Architecture}}'], { timeout: 20_000, env }),
+        ])
         if (listResult.status !== 0) {
             return { images: [], hostArch: '', error: listResult.stderr?.trim() || 'docker images failed' }
         }
-
-        // Detect host architecture
-        const hostArchResult = spawnSync('docker', ['info', '--format', '{{.Architecture}}'], {
-            stdio: 'pipe', encoding: 'utf8', timeout: 5_000, env: _dockerEnv(),
-        })
         const hostArch = hostArchResult.stdout?.trim() || process.arch
 
         const normalizeArch = (a: string): string => {
@@ -3095,23 +3145,29 @@ ipcMain.handle('docker-list-images', async () => {
             return lower
         }
 
-        const lines = listResult.stdout.trim().split('\n').filter(Boolean)
-        const images: Array<{ name: string; id: string; size: string; created: string; arch: string; archMismatch: boolean }> = []
+        const rows = listResult.stdout.trim().split('\n').filter(Boolean)
+            .map(line => line.split('||').map(p => (p ?? '').trim()))
+            .filter(([name]) => name && name !== '<none>:<none>')
 
-        for (const line of lines) {
-            const [name, id, size, created] = line.split('||')
-            if (!name || name === '<none>:<none>') { continue }
-
-            // Get architecture
-            const inspectResult = spawnSync('docker', ['inspect', name, '--format', '{{.Architecture}}'], {
-                stdio: 'pipe', encoding: 'utf8', timeout: 3_000, env: _dockerEnv(),
-            })
-            const arch = inspectResult.stdout?.trim() || ''
-            const archMismatch = !!arch && normalizeArch(arch) !== normalizeArch(hostArch)
-
-            images.push({ name: name.trim(), id: (id ?? '').trim().slice(0, 12), size: (size ?? '').trim(), created: (created ?? '').trim(), arch, archMismatch })
+        // One inspect for every image instead of one SSH round-trip each.
+        const archById = new Map<string, string>()
+        const ids = Array.from(new Set(rows.map(r => r[1]).filter(Boolean)))
+        if (ids.length) {
+            const inspect = await _spawnAsync('docker', ['image', 'inspect', '--format', '{{.Id}}||{{.Architecture}}', ...ids], { timeout: 30_000, env })
+            for (const line of inspect.stdout.trim().split('\n')) {
+                const [id, arch] = line.split('||')
+                if (id) { archById.set(id.replace(/^sha256:/, '').slice(0, 12), (arch ?? '').trim()) }
+            }
         }
 
+        const images = rows.map(([name, id, size, created]) => {
+            const shortId = (id ?? '').slice(0, 12)
+            const arch = archById.get(shortId) ?? ''
+            return {
+                name, id: shortId, size: size ?? '', created: created ?? '', arch,
+                archMismatch: !!arch && normalizeArch(arch) !== normalizeArch(hostArch),
+            }
+        })
         return { images, hostArch }
     } catch (err) {
         return { images: [], hostArch: '', error: (err as Error).message }
@@ -3125,7 +3181,7 @@ ipcMain.handle('docker-search', async (_event, rawPayload: unknown) => {
     const term = String((rawPayload as Record<string, unknown>)['term'] ?? '').trim()
     if (!term) { return { ok: false, message: 'No search term', results: [] } }
     try {
-        const result = spawnSync('docker', [
+        const result = await _run('docker', [
             'search', '--format', '{{.Name}}\t{{.Description}}\t{{.StarCount}}\t{{.IsOfficial}}', '--limit', '25', term,
         ], { stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv() })
         if (result.status !== 0) {
@@ -3149,7 +3205,7 @@ ipcMain.handle('docker-search', async (_event, rawPayload: unknown) => {
 
 ipcMain.handle('docker-system-df', async () => {
     try {
-        const result = spawnSync('docker', ['system', 'df', '--format', '{{.Type}}\t{{.TotalCount}}\t{{.Size}}\t{{.Reclaimable}}'], {
+        const result = await _run('docker', ['system', 'df', '--format', '{{.Type}}\t{{.TotalCount}}\t{{.Size}}\t{{.Reclaimable}}'], {
             stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: _dockerEnv(),
         })
         if (result.status !== 0) {
@@ -3178,7 +3234,7 @@ ipcMain.handle('docker-delete-image', async (_event, rawPayload: unknown) => {
 
     try {
         // Try normal delete first
-        let result = spawnSync('docker', ['rmi', imageName], {
+        let result = await _run('docker', ['rmi', imageName], {
             stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
         })
         if (result.status === 0) {
@@ -3187,7 +3243,7 @@ ipcMain.handle('docker-delete-image', async (_event, rawPayload: unknown) => {
         // If failed due to container using it, retry with --force
         const errMsg = result.stderr?.trim() || ''
         if (errMsg.includes('must be forced') || errMsg.includes('conflict')) {
-            result = spawnSync('docker', ['rmi', '--force', imageName], {
+            result = await _run('docker', ['rmi', '--force', imageName], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
             })
             if (result.status === 0) {
@@ -3213,7 +3269,7 @@ ipcMain.handle('docker-delete-images', async (_event, rawPayload: unknown) => {
         const name = String(img).trim()
         if (!name) { continue }
         try {
-            let result = spawnSync('docker', ['rmi', name], {
+            let result = await _run('docker', ['rmi', name], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
             })
             if (result.status === 0) {
@@ -3222,7 +3278,7 @@ ipcMain.handle('docker-delete-images', async (_event, rawPayload: unknown) => {
                 // Retry with --force if container is using the image
                 const errMsg = result.stderr?.trim() || ''
                 if (errMsg.includes('must be forced') || errMsg.includes('conflict')) {
-                    result = spawnSync('docker', ['rmi', '--force', name], {
+                    result = await _run('docker', ['rmi', '--force', name], {
                         stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
                     })
                     if (result.status === 0) {
@@ -3255,7 +3311,7 @@ ipcMain.handle('docker-tag-image', async (_event, rawPayload: unknown) => {
     if (!source || !target) { return { ok: false, message: 'Source and target names required' } }
 
     try {
-        const result = spawnSync('docker', ['tag', source, target], {
+        const result = await _run('docker', ['tag', source, target], {
             stdio: 'pipe', encoding: 'utf8', timeout: 10_000, env: _dockerEnv(),
         })
         if (result.status === 0) {
@@ -3418,7 +3474,7 @@ async function _runVirsh (args: string): Promise<{ ok: boolean; stdout: string; 
     const server = _activeServer()
 
     if (server.type === 'local') {
-        const result = spawnSync('bash', ['-c', `virsh ${args}`], {
+        const result = await _run('bash', ['-c', `virsh ${args}`], {
             stdio: 'pipe', encoding: 'utf8', timeout: 10_000,
         })
         const msg = result.stderr?.trim() || ''
@@ -3690,7 +3746,7 @@ ipcMain.handle('virsh-list-disk-images', async () => {
 
     let output = ''
     if (server.type === 'local') {
-        const result = spawnSync('bash', ['-c', cmd], {
+        const result = await _run('bash', ['-c', cmd], {
             stdio: 'pipe', encoding: 'utf8', timeout: 10_000,
         })
         if (result.status !== 0 && !result.stdout) {
@@ -3739,10 +3795,10 @@ ipcMain.handle('virsh-upload-disk-image', async (_event, rawPayload: unknown) =>
         // Local: copy the file
         try {
             // Ensure target dir exists
-            spawnSync('bash', ['-c', 'sudo -n mkdir -p /var/lib/libvirt/images'], {
+            await _run('bash', ['-c', 'sudo -n mkdir -p /var/lib/libvirt/images'], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 5_000,
             })
-            const result = spawnSync('bash', ['-c', `sudo -n cp ${_shellQ(localPath)} ${_shellQ(remoteDest)}`], {
+            const result = await _run('bash', ['-c', `sudo -n cp ${_shellQ(localPath)} ${_shellQ(remoteDest)}`], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 300_000, // 5 min for large images
             })
             if (result.status !== 0) {
@@ -3845,7 +3901,7 @@ async function _runShellCmd (cmd: string, timeoutMs = 10_000): Promise<{ ok: boo
     if (server.type === 'local') {
         // Use sudo -n (non-interactive) to prevent hanging on password prompt
         const safeCmd = cmd.replace(/\bsudo\b/g, 'sudo -n')
-        const result = spawnSync('bash', ['-c', safeCmd], {
+        const result = await _run('bash', ['-c', safeCmd], {
             stdio: 'pipe', encoding: 'utf8', timeout: timeoutMs,
         })
         let msg = result.stderr?.trim() || ''
@@ -4675,7 +4731,7 @@ ipcMain.handle('clab-snapshot-create', async (_event, rawPayload: unknown) => {
         if (!name) { continue }
         const imageName = `${name}:${snapshotName}`
         try {
-            const r = spawnSync('docker', ['commit', name, imageName], {
+            const r = await _run('docker', ['commit', name, imageName], {
                 stdio: 'pipe', encoding: 'utf8', timeout: 60_000, env: _dockerEnv(),
             })
             if (r.status === 0) {
@@ -4695,7 +4751,7 @@ ipcMain.handle('clab-snapshot-list', async (_event, rawPayload: unknown) => {
     const obj = (rawPayload && typeof rawPayload === 'object') ? rawPayload as Record<string, unknown> : {}
     const prefix = String(obj['prefix'] ?? '').trim()
     try {
-        const r = spawnSync('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}'], {
+        const r = await _run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}'], {
             stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: _dockerEnv(),
         })
         if (r.status !== 0) { return { ok: false, message: r.stderr?.trim() || 'list failed', snapshots: [] } }
@@ -4862,7 +4918,7 @@ ipcMain.handle('clab-container-start', async (_event, rawPayload: unknown) => {
     const container = String(obj['container'] ?? '').trim()
     if (!container) { return { ok: false, message: 'No container name specified' } }
     try {
-        const r = spawnSync('docker', ['start', container], {
+        const r = await _run('docker', ['start', container], {
             stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: _dockerEnv(),
         })
         if (r.status !== 0) {
@@ -4877,7 +4933,7 @@ ipcMain.handle('clab-container-stop', async (_event, rawPayload: unknown) => {
     const container = String(obj['container'] ?? '').trim()
     if (!container) { return { ok: false, message: 'No container name specified' } }
     try {
-        const r = spawnSync('docker', ['stop', container], {
+        const r = await _run('docker', ['stop', container], {
             stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
         })
         if (r.status !== 0) {
@@ -4893,7 +4949,7 @@ ipcMain.handle('clab-container-suspend', async (_event, rawPayload: unknown) => 
     const suspend = obj['suspend'] !== false
     try {
         const cmd = suspend ? 'pause' : 'unpause'
-        const r = spawnSync('docker', [cmd, container], {
+        const r = await _run('docker', [cmd, container], {
             stdio: 'pipe', encoding: 'utf8', timeout: 15_000, env: _dockerEnv(),
         })
         if (r.status !== 0) {
@@ -5618,7 +5674,7 @@ ipcMain.handle('clab-enable-interfaces', async (_event, rawPayload: unknown) => 
 
 interface PushResult { ok: boolean; message: string; output?: string }
 
-function _pushConfigSonic (containerName: string, configLines: string[]): PushResult {
+async function _pushConfigSonic (containerName: string, configLines: string[]): Promise<PushResult> {
     // Split lines: 'config ...' and 'hostname ...' go to SONiC CLI, rest is FRR config
     const sonicCmds: string[] = []
     const frrLines: string[] = []
@@ -5638,7 +5694,7 @@ function _pushConfigSonic (containerName: string, configLines: string[]): PushRe
     // Push SONiC CLI commands via bash
     if (sonicCmds.length) {
         const script = sonicCmds.join(' && ')
-        const r = spawnSync('docker', ['exec', containerName, 'bash', '-c', script], {
+        const r = await _run('docker', ['exec', containerName, 'bash', '-c', script], {
             stdio: 'pipe', encoding: 'utf8', timeout: 60_000, env: _dockerEnv(),
         })
         output += (r.stdout || '') + (r.stderr || '')
@@ -5648,19 +5704,19 @@ function _pushConfigSonic (containerName: string, configLines: string[]): PushRe
     if (frrLines.length) {
         const frrContent = frrLines.join('\n') + '\n'
         // Write config file into container
-        const wr = spawnSync('docker', ['exec', '-i', containerName, 'bash', '-c', 'cat > /tmp/_push.cfg'], {
+        const wr = await _run('docker', ['exec', '-i', containerName, 'bash', '-c', 'cat > /tmp/_push.cfg'], {
             input: frrContent, stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
         })
         output += (wr.stderr || '')
 
         // Load via vtysh
-        const ld = spawnSync('docker', ['exec', containerName, 'vtysh', '-f', '/tmp/_push.cfg'], {
+        const ld = await _run('docker', ['exec', containerName, 'vtysh', '-f', '/tmp/_push.cfg'], {
             stdio: 'pipe', encoding: 'utf8', timeout: 60_000, env: _dockerEnv(),
         })
         output += (ld.stdout || '') + (ld.stderr || '')
 
         // Cleanup
-        spawnSync('docker', ['exec', containerName, 'rm', '-f', '/tmp/_push.cfg'], {
+        await _run('docker', ['exec', containerName, 'rm', '-f', '/tmp/_push.cfg'], {
             stdio: 'pipe', encoding: 'utf8', timeout: 5_000, env: _dockerEnv(),
         })
     }
@@ -5668,27 +5724,27 @@ function _pushConfigSonic (containerName: string, configLines: string[]): PushRe
     return { ok: true, message: `Config pushed to ${containerName}`, output: output.trim() || '(no output)' }
 }
 
-function _pushConfigCeos (containerName: string, configLines: string[]): PushResult {
+async function _pushConfigCeos (containerName: string, configLines: string[]): Promise<PushResult> {
     const allLines = ['configure terminal', ...configLines.filter(l => l.trim()), 'end', 'write memory']
     const content = allLines.join('\n') + '\n'
-    const r = spawnSync('docker', ['exec', '-i', containerName, 'FastCli', '-p', '15'], {
+    const r = await _run('docker', ['exec', '-i', containerName, 'FastCli', '-p', '15'], {
         input: content, stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 60_000, env: _dockerEnv(),
     })
     const output = (r.stdout || '') + (r.stderr || '')
     return { ok: r.status === 0 || !!output, message: `Config pushed to ${containerName}`, output: output.trim() || '(no output)' }
 }
 
-function _pushConfigSrl (containerName: string, configLines: string[]): PushResult {
+async function _pushConfigSrl (containerName: string, configLines: string[]): Promise<PushResult> {
     const allLines = ['enter candidate', ...configLines.filter(l => l.trim()), 'commit now']
     const content = allLines.join('\n') + '\n'
-    const r = spawnSync('docker', ['exec', '-i', containerName, 'sr_cli'], {
+    const r = await _run('docker', ['exec', '-i', containerName, 'sr_cli'], {
         input: content, stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 60_000, env: _dockerEnv(),
     })
     const output = (r.stdout || '') + (r.stderr || '')
     return { ok: r.status === 0 || !!output, message: `Config pushed to ${containerName}`, output: output.trim() || '(no output)' }
 }
 
-function _pushConfigCrpd (containerName: string, _configLines: string[]): PushResult {
+async function _pushConfigCrpd (containerName: string, _configLines: string[]): Promise<PushResult> {
     // cRPD containers use enforce-startup-config: true in containerlab YAML,
     // which loads the curly-brace startup config at deploy time. The startup
     // config includes the complete underlay + overlay BGP config, interfaces,
@@ -5697,7 +5753,7 @@ function _pushConfigCrpd (containerName: string, _configLines: string[]): PushRe
     // Pushing vendor-config-builder set-format commands on top would conflict
     // (duplicate BGP peers, wrong interface names like et-0/0/0 vs ethN).
     // So we skip the push and just verify the config is loaded.
-    const r = spawnSync('docker', ['exec', containerName, 'cli', '-c', 'show configuration protocols bgp | display set | count'], {
+    const r = await _run('docker', ['exec', containerName, 'cli', '-c', 'show configuration protocols bgp | display set | count'], {
         stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 10_000, env: _dockerEnv(),
     })
     const output = (r.stdout || '').trim()
@@ -5727,7 +5783,7 @@ ipcMain.handle('clab-fetch-config', async (_event, rawPayload: unknown) => {
     }
 
     // Verify container is running
-    const check = spawnSync('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
+    const check = await _run('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
         stdio: 'pipe', encoding: 'utf8', timeout: 5_000, env: _dockerEnv(),
     })
     if (check.status !== 0 || check.stdout?.trim() !== 'true') {
@@ -5748,7 +5804,7 @@ ipcMain.handle('clab-fetch-config', async (_event, rawPayload: unknown) => {
     }
 
     try {
-        const result = spawnSync(cmd[0], cmd.slice(1), {
+        const result = await _run(cmd[0], cmd.slice(1), {
             stdio: 'pipe', encoding: 'utf8', timeout: 30_000, env: _dockerEnv(),
         })
         if (result.status !== 0) {
@@ -5778,7 +5834,7 @@ ipcMain.handle('clab-push-config', async (_event, rawPayload: unknown) => {
     if (!configLines.length) { return { ok: false, message: 'No config lines to push' } as PushResult }
 
     // Verify container is running
-    const check = spawnSync('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
+    const check = await _run('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
         stdio: 'pipe', encoding: 'utf8', timeout: 5_000, env: _dockerEnv(),
     })
     if (check.status !== 0 || check.stdout?.trim() !== 'true') {
@@ -5787,13 +5843,13 @@ ipcMain.handle('clab-push-config', async (_event, rawPayload: unknown) => {
 
     try {
         if (kind === 'sonic-vs' || kind === 'sonic') {
-            return _pushConfigSonic(containerName, configLines)
+            return await _pushConfigSonic(containerName, configLines)
         } else if (kind === 'ceos') {
-            return _pushConfigCeos(containerName, configLines)
+            return await _pushConfigCeos(containerName, configLines)
         } else if (kind === 'srl') {
-            return _pushConfigSrl(containerName, configLines)
+            return await _pushConfigSrl(containerName, configLines)
         } else if (_isJunosKind(kind)) {
-            return _pushConfigCrpd(containerName, configLines)
+            return await _pushConfigCrpd(containerName, configLines)
         }
         return { ok: false, message: `Config push not supported for container kind: ${kind}` } as PushResult
     } catch (err) {
@@ -5819,7 +5875,7 @@ ipcMain.handle('open-container-console', async (_event, rawPayload: unknown) => 
     }
 
     // Verify the container is actually running
-    const check = spawnSync('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
+    const check = await _run('docker', ['inspect', '-f', '{{.State.Running}}', containerName], {
         stdio: 'pipe', encoding: 'utf8', timeout: 5_000, env: _dockerEnv(),
     })
     if (check.status !== 0 || check.stdout?.trim() !== 'true') {

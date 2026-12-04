@@ -105,3 +105,36 @@ describe('stepOrder', () => {
         expect(ids(stepOrder(L('abc'), new Set(['a']), 'backward'))).toBe('abc')
     })
 })
+
+describe('rectExitPoint (parallel links leave the node border)', () => {
+    const { rectExitPoint } = require('../renderer/src/services/shape-geometry')
+    const onBorder = (p: { x: number; y: number }, cx: number, cy: number, hw: number, hh: number) =>
+        Math.abs(Math.abs(p.x - cx) - hw) < 1e-6 && Math.abs(p.y - cy) <= hh + 1e-6 ||
+        Math.abs(Math.abs(p.y - cy) - hh) < 1e-6 && Math.abs(p.x - cx) <= hw + 1e-6
+
+    it('every shifted diagonal line ends exactly on the box border', () => {
+        // Two 180x180 nodes on a diagonal, 4 parallel links shifted ±5/±15.
+        const a = { x: 565, y: 645 }, b = { x: 253, y: 825 }
+        const len = Math.hypot(b.x - a.x, b.y - a.y)
+        const px = -(b.y - a.y) / len, py = (b.x - a.x) / len
+        for (const shift of [-15, -5, 5, 15]) {
+            const s0 = { x: a.x + px * shift, y: a.y + py * shift }
+            const t0 = { x: b.x + px * shift, y: b.y + py * shift }
+            const e1 = rectExitPoint(a.x, a.y, 90, 90, s0, t0)!
+            const e2 = rectExitPoint(b.x, b.y, 90, 90, t0, s0)!
+            expect(onBorder(e1, a.x, a.y, 90, 90)).toBe(true)
+            expect(onBorder(e2, b.x, b.y, 90, 90)).toBe(true)
+            // and the two ends stay on the shifted line (parallel to the centre line)
+            const cross = (e2.x - e1.x) * (b.y - a.y) - (e2.y - e1.y) * (b.x - a.x)
+            expect(Math.abs(cross)).toBeLessThan(1e-6 * len * len)
+        }
+    })
+
+    it('vertical pair exits through the bottom edge', () => {
+        expect(rectExitPoint(0, 0, 90, 90, { x: 10, y: 0 }, { x: 10, y: 400 })).toEqual({ x: 10, y: 90 })
+    })
+
+    it('returns null when the start is outside the box', () => {
+        expect(rectExitPoint(0, 0, 10, 10, { x: 50, y: 0 }, { x: 100, y: 0 })).toBeNull()
+    })
+})
