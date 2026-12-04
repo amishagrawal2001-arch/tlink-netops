@@ -123,6 +123,9 @@ export interface TopologyNode {
      *  set it overrides sshUsername/sshPassword — see inventory-creds.ts. */
     credentialProfileId?: string
 
+    /** Canvas group (Ctrl+G) — shared with shapes; members select and move together. */
+    groupId?: string
+
     // Bastion / jump host for multi-hop SSH
     bastionHost?: string
     bastionPort?: number
@@ -257,6 +260,11 @@ export interface LinkLabel {
 export type AnnotationType = 'text' | 'rectangle' | 'circle' | 'diamond' | 'triangle'
     | 'star' | 'hexagon' | 'parallelogram' | 'cylinder' | 'cloud' | 'arrow-right' | 'arrow-double' | 'line-h'
     | 'image'
+    /** Two-endpoint line / arrow (draw.io style). 'line-h' is the legacy
+     *  rotated-bar line, migrated to 'line' on load. */
+    | 'line'
+
+export type StrokeDash = 'solid' | 'dashed' | 'dotted'
 
 export interface Annotation {
     id: string
@@ -280,6 +288,26 @@ export interface Annotation {
     locked?: boolean            // locked shapes can't be moved, resized, or deleted
     // Image annotation
     imageData?: string          // base64 data URL for image annotations (e.g. "data:image/png;base64,...")
+
+    // Border / line style
+    strokeDash?: StrokeDash     // default 'solid'
+
+    // Line ('line'): x/y/width/height is the line's bounding box and the line
+    // runs from the `lineStart` corner to the opposite one. Keeping the bbox
+    // means move / nudge / duplicate / sweep-select / snapping work unchanged.
+    lineStart?: 'tl' | 'tr' | 'bl' | 'br'   // default 'tl'
+    arrowStart?: boolean
+    arrowEnd?: boolean
+
+    // Text inside shapes
+    fontSize?: number           // px, default 12
+    fontColor?: string          // default: auto contrast with the fill
+    fontWeight?: 'normal' | 'bold'   // default bold (600)
+    fontItalic?: boolean
+    textAlign?: 'left' | 'center' | 'right'   // default center
+
+    /** Items sharing a groupId select and move together (Ctrl+G). */
+    groupId?: string
 }
 
 // ─── Device Staging (Day-0 onboarding config) ────────────────────────────────

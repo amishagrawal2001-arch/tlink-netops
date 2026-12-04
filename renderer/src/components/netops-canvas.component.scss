@@ -1148,7 +1148,12 @@ netops-3d-canvas {
   position: relative;
   overflow: hidden;
   background: var(--bg-canvas);
-  cursor: grab;
+  // Plain drag on empty canvas sweep-selects; Space / middle-drag pans.
+  cursor: default;
+
+  &.is-space-pan {
+    cursor: grab;
+  }
 
   &.is-panning {
     cursor: grabbing;
@@ -4623,9 +4628,10 @@ netops-3d-canvas {
 .shape-group {
     cursor: move;
 
+    // Selected: glow only — the dashed .shape-sel-box marks the selection, so
+    // the shape keeps its own border width (it used to be forced to 2).
     &.shape-selected .shape-rect {
         filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.5));
-        stroke-width: 2 !important;
     }
 }
 
@@ -4678,22 +4684,60 @@ netops-3d-canvas {
     text-align: center;
 }
 
+.group-sel-box {
+    fill: none;
+    stroke: #a855f7;
+    stroke-width: 1;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+.shape-sel-box {
+    fill: none;
+    stroke: #3b82f6;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+// Lines: the visible stroke ignores the mouse; a wide transparent twin is the grab area.
+.shape-line { fill: none; stroke-linecap: round; pointer-events: none; }
+.shape-line-arrow { stroke: none; pointer-events: none; }
+.shape-line-hit {
+    stroke: transparent;
+    stroke-width: 14;
+    stroke-linecap: round;
+    cursor: move;
+    pointer-events: stroke;
+}
+.shape-line-sel {
+    stroke: #3b82f6;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+.shape-handle.line-end { cursor: crosshair; }
+
+// draw.io-style handles: white with a blue ring, cursor matches the direction.
 .shape-handle {
-    fill: #3b82f6;
-    stroke: #1e293b;
+    fill: #fff;
+    stroke: #3b82f6;
     stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
     cursor: nwse-resize;
-    opacity: 0.85;
-    transition: opacity 0.15s;
+    transition: fill 0.12s;
 
-    &:hover {
-        opacity: 1;
-        fill: #60a5fa;
-    }
+    &:hover { fill: #bfdbfe; }
 
-    &.edge-handle {
-        fill: #2563eb;
-    }
+    &.edge-handle { fill: #fff; }
+
+    &.h-nw, &.h-se { cursor: nwse-resize; }
+    &.h-ne, &.h-sw { cursor: nesw-resize; }
+    &.h-n, &.h-s { cursor: ns-resize; }
+    &.h-e, &.h-w { cursor: ew-resize; }
 }
 
 .rotation-line {
@@ -4718,6 +4762,17 @@ netops-3d-canvas {
   }
 }
 
+.hover-arrow {
+    cursor: pointer;
+    .hover-arrow-hit { fill: transparent; }
+    .hover-arrow-glyph {
+        fill: #3b82f6;
+        opacity: 0.45;
+        transition: opacity 0.12s, transform 0.12s;
+    }
+    &:hover .hover-arrow-glyph { opacity: 1; transform: scale(1.2); }
+}
+
 .shape-edge-zone {
     fill: none;
     stroke: transparent;
@@ -4736,6 +4791,46 @@ netops-3d-canvas {
 
 
 // ─── Shape properties panel ───────────────────────────────────────────────────
+
+.shape-props-section {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin: 10px 0 4px;
+}
+
+.shape-seg {
+    display: inline-flex;
+    border: 1px solid var(--border, #334155);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-left: auto;
+    & + .shape-seg { margin-left: 6px; }
+}
+
+.shape-seg-btn {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    min-width: 26px;
+    height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+    cursor: pointer;
+    & + .shape-seg-btn { border-left: 1px solid var(--border, #334155); }
+    &:hover:not(:disabled) { background: rgba(59, 130, 246, 0.12); }
+    &.on { background: rgba(59, 130, 246, 0.25); color: #93c5fd; }
+    &:disabled { opacity: 0.4; cursor: default; }
+    &.small { min-width: 0; height: 20px; font-size: 10px; border: 1px solid var(--border, #334155); border-radius: 4px; margin-left: 6px; }
+    &.wide { flex: 1; border: 1px solid var(--border, #334155); border-radius: 6px; height: 26px; }
+}
+
+.shape-props-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+}
 
 .shape-props {
     padding: 12px;
@@ -9503,4 +9598,20 @@ netops-3d-canvas {
     background: #f97316 !important;
     color: #fff !important;
   }
+}
+
+// Palette: recently used shapes
+.palette-recent-label {
+    flex-basis: 100%;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin: 2px 0 2px 2px;
+}
+.palette-recent-sep {
+    flex-basis: 100%;
+    height: 1px;
+    background: var(--border, #334155);
+    margin: 4px 0;
 }

@@ -15,6 +15,7 @@ import { buildVendorStartupConfig, VendorConfigContext, BgpNeighbor, OspfInterfa
 import { renderStagingConfig, mergeStaging } from './vendor-staging-builder'
 import { encryptTopologySecrets, decryptTopologySecrets, getSecretsBridge } from './topology-secrets'
 import { TableEditPlan, applyTablePlan } from './table-model'
+import { legacyLineToPoints, lineFromPoints, stepOrder } from './shape-geometry'
 import {
     normIp, ipToInt, intToIp, expandIPv6, formatIPv6WithOffset, parseBaseCidr,
     normText, keepOrIncoming, parseHostCidr,
@@ -557,21 +558,89 @@ export class TopologyService {
     // last element is on top. Links < nodes < shapes is fixed by the layer
     // groups in the template.
 
-    reorderNodes (ids: string[], where: 'front' | 'back'): void {
+    reorderNodes (ids: string[], where: 'front' | 'back' | 'forward' | 'backward'): void {
         const set = new Set(ids)
+        if (where === 'forward' || where === 'backward') {
+            const next = stepOrder(this.topology.nodes, set, where)
+            if (next.some((n, i) => n !== this.topology.nodes[i])) { this._patch({ nodes: next }) }
+            return
+        }
         const moved = this.topology.nodes.filter(n => set.has(n.id))
         if (!moved.length) { return }
         const rest = this.topology.nodes.filter(n => !set.has(n.id))
         this._patch({ nodes: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] })
     }
 
-    reorderAnnotations (ids: string[], where: 'front' | 'back'): void {
+    reorderAnnotations (ids: string[], where: 'front' | 'back' | 'forward' | 'backward'): void {
         const anns = this.topology.annotations ?? []
         const set = new Set(ids)
+        if (where === 'forward' || where === 'backward') {
+            const next = stepOrder(anns, set, where)
+            if (next.some((a, i) => a !== anns[i])) { this._patch({ annotations: next }) }
+            return
+        }
         const moved = anns.filter(a => set.has(a.id))
         if (!moved.length) { return }
         const rest = anns.filter(a => !set.has(a.id))
         this._patch({ annotations: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] })
+    }
+
+    // ── Groups (Ctrl+G) ────────────────────────────────────────────────────
+
+    /** Put the given devices and shapes in one new group (replacing any
+     *  groups they were in). Returns the group id. */
+    groupItems (nodeIds: string[], shapeIds: string[]): string | null {
+        if (nodeIds.length + shapeIds.length < 2) { return null }
+        const gid = uuid()
+        const ns = new Set(nodeIds)
+        const ss = new Set(shapeIds)
+        this._patch({
+            nodes: this.topology.nodes.map(n => ns.has(n.id) ? { ...n, groupId: gid } : n),
+            annotations: (this.topology.annotations ?? []).map(a => ss.has(a.id) ? { ...a, groupId: gid } : a),
+        })
+        return gid
+    }
+
+    /** Take the given items out of their groups. */
+    ungroupItems (nodeIds: string[], shapeIds: string[]): number {
+        const ns = new Set(nodeIds)
+        const ss = new Set(shapeIds)
+        let n = 0
+        const strip = <T extends { id: string; groupId?: string }>(x: T, set: Set<string>): T => {
+            if (!set.has(x.id) || !x.groupId) { return x }
+            n++
+            const { groupId: _g, ...rest } = x
+            return rest as T
+        }
+        const nodes = this.topology.nodes.map(x => strip(x, ns))
+        const annotations = (this.topology.annotations ?? []).map(x => strip(x, ss))
+        if (n) { this._patch({ nodes, annotations }) }
+        return n
+    }
+
+    /**
+     * Copies (paste / duplicate / clone) must not join the originals' groups.
+     * Members copied together form a NEW group each; a lone copy is ungrouped.
+     */
+    regroupCopies (nodeIds: string[], shapeIds: string[]): void {
+        const ns = new Set(nodeIds)
+        const ss = new Set(shapeIds)
+        const count = new Map<string, number>()
+        for (const n of this.topology.nodes) { if (ns.has(n.id) && n.groupId) { count.set(n.groupId, (count.get(n.groupId) ?? 0) + 1) } }
+        for (const a of this.topology.annotations ?? []) { if (ss.has(a.id) && a.groupId) { count.set(a.groupId, (count.get(a.groupId) ?? 0) + 1) } }
+        if (!count.size) { return }
+        const fresh = new Map([...count].filter(([, c]) => c > 1).map(([g]) => [g, uuid()]))
+        const remap = <T extends { id: string; groupId?: string }>(x: T, set: Set<string>): T => {
+            if (!set.has(x.id) || !x.groupId) { return x }
+            const g = fresh.get(x.groupId)
+            if (g) { return { ...x, groupId: g } }
+            const { groupId: _g, ...rest } = x
+            return rest as T
+        }
+        this._patch({
+            nodes: this.topology.nodes.map(x => remap(x, ns)),
+            annotations: (this.topology.annotations ?? []).map(x => remap(x, ss)),
+        })
     }
 
     // ── Link drawing style ─────────────────────────────────────────────────
@@ -792,6 +861,11 @@ export class TopologyService {
     }
 
     addShape (type: AnnotationType, x: number, y: number, w = 120, h = 80): Annotation {
+        if (type === 'line' || type === 'line-h') {
+            // Lines run along the longer side of the requested box.
+            const p = legacyLineToPoints(x, y, w, h)
+            return this.addLine(p.x1, p.y1, p.x2, p.y2)
+        }
         const shape: Annotation = {
             id: uuid(), type, x, y, text: '', width: w, height: h,
             fillColor: '#0f2744',
@@ -800,6 +874,20 @@ export class TopologyService {
             opacity: 0.85,
             cornerRadius: type === 'rectangle' ? 10 : 0,
             label: '',
+        }
+        this._patch({ annotations: [...(this.topology.annotations ?? []), shape] })
+        return shape
+    }
+
+    /** Add a two-endpoint line (arrowEnd for an arrow). */
+    addLine (x1: number, y1: number, x2: number, y2: number, opts: Partial<Annotation> = {}): Annotation {
+        const shape: Annotation = {
+            id: uuid(), type: 'line', text: '', label: '',
+            ...lineFromPoints(x1, y1, x2, y2),
+            strokeColor: '#3b82f6',
+            strokeWidth: 2,
+            opacity: 1,
+            ...opts,
         }
         this._patch({ annotations: [...(this.topology.annotations ?? []), shape] })
         return shape
@@ -818,8 +906,12 @@ export class TopologyService {
     }
 
     duplicateAnnotation (ann: Annotation, dx = 30, dy = 30): string {
-        const clone: Annotation = { ...ann, id: uuid(), x: ann.x + dx, y: ann.y + dy }
+        const clone: Annotation = { ...ann, id: uuid(), x: ann.x + dx, y: ann.y + dy, locked: undefined }
+        // A copied zone must not claim the original zone's devices — it
+        // captures whatever its new bounds contain.
+        if (clone.isZone) { clone.zoneNodeIds = [] }
         this._patch({ annotations: [...(this.topology.annotations ?? []), clone] })
+        if (clone.isZone) { this.syncZoneMembership({ zoneIds: [clone.id] }) }
         return clone.id
     }
 
@@ -829,6 +921,30 @@ export class TopologyService {
                 a.id === id ? { ...a, ...changes } : a,
             ),
         })
+    }
+
+    /** Move devices and shapes together in ONE patch (group drag frame). */
+    batchMove (
+        nodes: { id: string; x: number; y: number }[],
+        shapes: { id: string; x: number; y: number }[] = [],
+    ): void {
+        if (!nodes.length && !shapes.length) { return }
+        const nm = new Map(nodes.map(u => [u.id, u]))
+        const sm = new Map(shapes.map(u => [u.id, u]))
+        const partial: Partial<Topology> = {}
+        if (nm.size) {
+            partial.nodes = this.topology.nodes.map(n => {
+                const u = nm.get(n.id)
+                return u ? { ...n, x: u.x, y: u.y } : n
+            })
+        }
+        if (sm.size) {
+            partial.annotations = (this.topology.annotations ?? []).map(a => {
+                const u = sm.get(a.id)
+                return u ? { ...a, x: u.x, y: u.y } : a
+            })
+        }
+        this._patch(partial)
     }
 
     removeAnnotation (id: string): void {
@@ -1009,6 +1125,10 @@ export class TopologyService {
             t.links = t.links.map(l => (l.routing as string) === 'straight' && !t.linkStyle
                 ? { ...l, routing: undefined }
                 : l)
+            // Legacy 'line-h' (a thin rotated bar) → real two-endpoint line.
+            if (t.annotations?.some(a => a.type === 'line-h')) {
+                t.annotations = t.annotations.map(a => a.type === 'line-h' ? migrateLegacyLine(a) : a)
+            }
             this._topology$.next(t)
             this._selectedNode$.next(null)
             this._selectedLink$.next(null)
@@ -3568,5 +3688,19 @@ export class TopologyService {
     private _empty (name: string): Topology {
         const now = new Date().toISOString()
         return { id: uuid(), name, nodes: [], links: [], annotations: [], createdAt: now, updatedAt: now }
+    }
+}
+
+/** A saved legacy 'line-h' annotation as the 'line' it visibly drew. */
+export function migrateLegacyLine (a: Annotation): Annotation {
+    const p = legacyLineToPoints(a.x, a.y, a.width ?? 120, a.height ?? 10, a.rotation ?? 0)
+    const { rotation: _r, cornerRadius: _c, fillColor: _f, ...rest } = a
+    return {
+        ...rest,
+        type: 'line',
+        ...lineFromPoints(p.x1, p.y1, p.x2, p.y2),
+        strokeColor: a.strokeColor ?? '#3b82f6',
+        strokeWidth: Math.max(2, a.strokeWidth ?? 3),
+        opacity: a.opacity ?? 1,
     }
 }

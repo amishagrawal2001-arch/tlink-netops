@@ -885,11 +885,24 @@
           span.section-arrow {{ paletteShapesOpen ? '▾' : '▸' }}
           span Shapes
         .palette-section-body(*ngIf='paletteShapesOpen')
+          ng-container(*ngIf='recentShapes.length && !paletteFilter')
+            .palette-recent-label Recent
+            .palette-item.palette-shape-item.palette-recent-item(
+              *ngFor='let s of recentShapes',
+              [attr.draggable]='true',
+              [title]='s.label + " (recent) — click to insert"',
+              (dragstart)='onShapeDragStart($event, s.type)',
+              (click)='insertShapeAtCenter(s.type)'
+            )
+              .palette-icon.shape-icon
+                span {{ s.icon }}
+            .palette-recent-sep
           .palette-item.palette-shape-item(
-            *ngFor='let s of allShapes',
+            *ngFor='let s of filteredShapes',
             [attr.draggable]='true',
-            [title]='"Drag to add a " + s.label',
-            (dragstart)='onShapeDragStart($event, s.type)'
+            [title]='s.label + " — click to insert, or drag onto the canvas"',
+            (dragstart)='onShapeDragStart($event, s.type)',
+            (click)='insertShapeAtCenter(s.type)'
           )
             .palette-icon.shape-icon
               span {{ s.icon }}
@@ -935,6 +948,7 @@
       .netops-canvas-wrap(
         style='position:relative',
         [class.is-panning]='isPanning',
+        [class.is-space-pan]='spaceHeld',
         [class.is-link-mode]='linkModeActive',
         (dragover)='onCanvasDragOver($event)',
         (drop)='onCanvasDrop($event)',
@@ -1526,6 +1540,35 @@
                   (mouseenter)='onShapeMouseEnter(ann)',
                   (mouseleave)='onShapeMouseLeave(ann)'
                 )
+                  //- Line / arrow (two endpoints). A wide invisible stroke is the grab area.
+                  ng-container(*ngIf='ann.type === "line"')
+                    line.shape-line-hit(
+                      [attr.x1]='lineLocal(ann).x1', [attr.y1]='lineLocal(ann).y1',
+                      [attr.x2]='lineLocal(ann).x2', [attr.y2]='lineLocal(ann).y2',
+                      (mousedown)='onShapeMouseDown($event, ann)',
+                      (click)='$event.stopPropagation()',
+                      (contextmenu)='onShapeRightClick($event, ann)'
+                    )
+                    line.shape-line(
+                      [attr.x1]='lineDrawn(ann).x1', [attr.y1]='lineDrawn(ann).y1',
+                      [attr.x2]='lineDrawn(ann).x2', [attr.y2]='lineDrawn(ann).y2',
+                      [style.stroke]='ann.strokeColor ?? "#3b82f6"',
+                      [style.stroke-width]='ann.strokeWidth ?? 2',
+                      [style.stroke-dasharray]='dashArray(ann)',
+                      [style.opacity]='ann.opacity ?? 1'
+                    )
+                    path.shape-line-arrow(
+                      *ngIf='ann.arrowEnd',
+                      [attr.d]='lineArrowD(ann, "end")',
+                      [style.fill]='ann.strokeColor ?? "#3b82f6"',
+                      [style.opacity]='ann.opacity ?? 1'
+                    )
+                    path.shape-line-arrow(
+                      *ngIf='ann.arrowStart',
+                      [attr.d]='lineArrowD(ann, "start")',
+                      [style.fill]='ann.strokeColor ?? "#3b82f6"',
+                      [style.opacity]='ann.opacity ?? 1'
+                    )
                   //- Rectangle
                   rect.shape-rect(
                     *ngIf='ann.type === "rectangle"',
@@ -1537,6 +1580,7 @@
                     [style.fill]='ann.fillColor ?? "#0f2744"',
                     [style.stroke]='ann.strokeColor ?? "#3b82f6"',
                     [style.stroke-width]='ann.strokeWidth ?? 1.5',
+                    [style.stroke-dasharray]='dashArray(ann)',
                     [style.opacity]='ann.opacity ?? 0.85',
                     (mousedown)='onShapeMouseDown($event, ann)',
                     (click)='$event.stopPropagation()',
@@ -1553,6 +1597,7 @@
                     [style.fill]='ann.fillColor ?? "#0f2744"',
                     [style.stroke]='ann.strokeColor ?? "#3b82f6"',
                     [style.stroke-width]='ann.strokeWidth ?? 1.5',
+                    [style.stroke-dasharray]='dashArray(ann)',
                     [style.opacity]='ann.opacity ?? 0.85',
                     (mousedown)='onShapeMouseDown($event, ann)',
                     (click)='$event.stopPropagation()',
@@ -1580,6 +1625,7 @@
                     [style.fill]='ann.fillColor ?? "#0f2744"',
                     [style.stroke]='ann.strokeColor ?? "#3b82f6"',
                     [style.stroke-width]='ann.strokeWidth ?? 1.5',
+                    [style.stroke-dasharray]='dashArray(ann)',
                     [style.opacity]='ann.opacity ?? 0.85',
                     (mousedown)='onShapeMouseDown($event, ann)',
                     (click)='$event.stopPropagation()',
@@ -1593,12 +1639,13 @@
                     [style.fill]='ann.fillColor ?? "#0f2744"',
                     [style.stroke]='ann.strokeColor ?? "#3b82f6"',
                     [style.stroke-width]='ann.strokeWidth ?? 1.5',
+                    [style.stroke-dasharray]='dashArray(ann)',
                     [style.opacity]='ann.opacity ?? 0.85',
                     style='pointer-events:none'
                   )
                   //- Label inside rectangle
                   foreignObject.shape-label-fo(
-                    *ngIf='(ann.label || ann.text) && editingShapeId !== ann.id',
+                    *ngIf='ann.type !== "line" && (ann.label || ann.text) && editingShapeId !== ann.id',
                     x='4', y='4',
                     [attr.width]='ann.width - 8',
                     [attr.height]='ann.height - 8',
@@ -1606,7 +1653,12 @@
                   )
                     div.shape-label-wrap(
                       xmlns='http://www.w3.org/1999/xhtml',
-                      [style.color]='shapeLabelColor(ann)'
+                      [style.color]='shapeLabelColor(ann)',
+                      [style.font-size.px]='ann.fontSize ?? 12',
+                      [style.font-weight]='(ann.fontWeight ?? "bold") === "bold" ? 600 : 400',
+                      [style.font-style]='ann.fontItalic ? "italic" : null',
+                      [style.text-align]='ann.textAlign ?? "center"',
+                      [style.justify-content]='ann.textAlign === "left" ? "flex-start" : ann.textAlign === "right" ? "flex-end" : "center"'
                     ) {{ ann.label || ann.text }}
                   //- Inline label edit
                   foreignObject(
@@ -1642,6 +1694,7 @@
                     ) 🔒
                   //- Edge hit zone: invisible bounding rect for drag-to-connect (works for all shapes)
                   rect.shape-edge-zone(
+                    *ngIf='ann.type !== "line"',
                     x='-8', y='-8',
                     [attr.width]='ann.width + 16',
                     [attr.height]='(ann.height < 20 ? 36 : ann.height + 16)',
@@ -1659,58 +1712,100 @@
                     style='pointer-events: none'
                   )
                   //- Resize handles (visible when selected and not locked, rendered AFTER edge zone so they sit on top)
-                  ng-container(*ngIf='isShapeSelected(ann.id) && !ann.locked')
-                    circle.shape-handle(
+                  //- draw.io-style dashed selection box (also shown for locked shapes)
+                  rect.shape-sel-box(
+                    *ngIf='isShapeSelected(ann.id) && ann.type !== "line"',
+                    x='-3', y='-3',
+                    [attr.width]='ann.width + 6',
+                    [attr.height]='ann.height + 6'
+                  )
+                  //- Line endpoints (drag to reshape; Shift = 15° steps)
+                  ng-container(*ngIf='ann.type === "line" && isShapeSelected(ann.id)')
+                    line.shape-line-sel(
+                      [attr.x1]='lineLocal(ann).x1', [attr.y1]='lineLocal(ann).y1',
+                      [attr.x2]='lineLocal(ann).x2', [attr.y2]='lineLocal(ann).y2'
+                    )
+                    ng-container(*ngIf='!ann.locked')
+                      circle.shape-handle.line-end(
+                        [attr.cx]='lineLocal(ann).x1', [attr.cy]='lineLocal(ann).y1', r='5',
+                        (mousedown)='onLineEndMouseDown($event, ann, "start")',
+                        (click)='$event.stopPropagation()'
+                      )
+                      circle.shape-handle.line-end(
+                        [attr.cx]='lineLocal(ann).x2', [attr.cy]='lineLocal(ann).y2', r='5',
+                        (mousedown)='onLineEndMouseDown($event, ann, "end")',
+                        (click)='$event.stopPropagation()'
+                      )
+                  ng-container(*ngIf='isShapeSelected(ann.id) && !ann.locked && ann.type !== "line"')
+                    circle.shape-handle.h-nw(
                       cx='0', cy='0', r='5',
                       (mousedown)='onShapeResizeStart($event, ann, "nw")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle(
+                    circle.shape-handle.h-ne(
                       [attr.cx]='ann.width', cy='0', r='5',
                       (mousedown)='onShapeResizeStart($event, ann, "ne")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle(
+                    circle.shape-handle.h-sw(
                       cx='0', [attr.cy]='ann.height', r='5',
                       (mousedown)='onShapeResizeStart($event, ann, "sw")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle(
+                    circle.shape-handle.h-se(
                       [attr.cx]='ann.width', [attr.cy]='ann.height', r='5',
                       (mousedown)='onShapeResizeStart($event, ann, "se")',
                       (click)='$event.stopPropagation()'
                     )
                     //- Edge midpoint handles
-                    circle.shape-handle.edge-handle(
+                    circle.shape-handle.edge-handle.h-n(
                       [attr.cx]='ann.width / 2', cy='0', r='4',
                       (mousedown)='onShapeResizeStart($event, ann, "n")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle.edge-handle(
+                    circle.shape-handle.edge-handle.h-s(
                       [attr.cx]='ann.width / 2', [attr.cy]='ann.height', r='4',
                       (mousedown)='onShapeResizeStart($event, ann, "s")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle.edge-handle(
+                    circle.shape-handle.edge-handle.h-w(
                       cx='0', [attr.cy]='ann.height / 2', r='4',
                       (mousedown)='onShapeResizeStart($event, ann, "w")',
                       (click)='$event.stopPropagation()'
                     )
-                    circle.shape-handle.edge-handle(
+                    circle.shape-handle.edge-handle.h-e(
                       [attr.cx]='ann.width', [attr.cy]='ann.height / 2', r='4',
                       (mousedown)='onShapeResizeStart($event, ann, "e")',
                       (click)='$event.stopPropagation()'
                     )
                     //- Rotation handle
                     line.rotation-line(
-                      [attr.x1]='ann.width / 2', y1='-4',
-                      [attr.x2]='ann.width / 2', y2='-22'
+                      [attr.x1]='ann.width + 3', y1='-3',
+                      [attr.x2]='ann.width + 13', y2='-13'
                     )
                     circle.rotation-handle(
-                      [attr.cx]='ann.width / 2', cy='-24', r='5',
+                      [attr.cx]='ann.width + 16', cy='-16', r='5',
                       (mousedown)='onRotationStart($event, ann)',
                       (click)='$event.stopPropagation()'
                     )
+
+              //- ── draw.io hover arrows: click = clone + connect, drag = draw a link ─
+              ng-container(*ngFor='let ann of visibleAnnotations; trackBy: trackById')
+                g.hover-arrows(
+                  *ngIf='showHoverArrows(ann)',
+                  [attr.transform]='shapeTransform(ann)',
+                  (mouseenter)='onShapeMouseEnter(ann)',
+                  (mouseleave)='onShapeMouseLeave(ann)'
+                )
+                  g.hover-arrow(
+                    *ngFor='let d of HOVER_DIRS',
+                    [attr.transform]='hoverArrowTransform(ann, d)',
+                    (mousedown)='onHoverArrowDown($event, ann, d)',
+                    (click)='onHoverArrowClick($event, ann, d)'
+                  )
+                    title Click: add a connected copy · Drag: draw a link
+                    circle.hover-arrow-hit(r='12')
+                    path.hover-arrow-glyph(d='M-5,-7 L7,0 L-5,7 Z')
 
               //- ── Text annotations (original behavior) ──────────────────
               ng-container(*ngFor='let ann of visibleAnnotations; trackBy: trackById')
@@ -1842,6 +1937,13 @@
               )
 
             //- ── Rubber band selection rectangle ─────────────────────────
+            //- Selected groups (Ctrl+G) — dashed outline around all members
+            rect.group-sel-box(
+              *ngFor='let b of selectedGroupBoxes',
+              [attr.x]='b.x', [attr.y]='b.y',
+              [attr.width]='b.w', [attr.height]='b.h',
+              rx='6'
+            )
             rect.rubber-band-rect(
               *ngIf='rubberBandRect',
               [attr.x]='rubberBandRect.x',
@@ -2263,6 +2365,8 @@
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxEditInterfacesInTable(ctxNodeId!)') Edit Interfaces in Table…
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("front")') Bring to Front
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxNodeOrder("back")') Send to Back
+          button.ctx-item(*ngIf='selectionCount > 1', type='button', (click)='$event.stopPropagation(); closeCtxMenu(); groupSelection()') Group
+          button.ctx-item(*ngIf='selectionHasGroup', type='button', (click)='$event.stopPropagation(); closeCtxMenu(); ungroupSelection()') Ungroup
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxSimulateFailure(ctxNodeId!)')
             | {{ isNodeSimFailed(ctxNodeId!) ? 'Remove Failure' : 'Simulate Failure' }}
 
@@ -2392,9 +2496,18 @@
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeStartLink(ctxShapeId!)') Add Link
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeEditLabel()') Edit Label
           button.ctx-item(type='button', (click)='$event.stopPropagation(); copyShape(); ctxShapeId = null') Copy
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeId = null; duplicateSelection()') Duplicate
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeId = null; copyShapeStyle()') Copy Style
+          button.ctx-item(type='button', [disabled]='!hasStyleClipboard', (click)='$event.stopPropagation(); ctxShapeId = null; pasteShapeStyle()') Paste Style
           button.ctx-item(type='button', (click)='$event.stopPropagation(); toggleShapeLock(ctxShapeId!)') {{ isShapeLocked(ctxShapeId!) ? '🔓 Unlock' : '🔒 Lock' }}
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeOrder("front")') Bring to Front
           button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeOrder("back")') Send to Back
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeId = null; orderSelection("forward")') Bring Forward
+          button.ctx-item(type='button', (click)='$event.stopPropagation(); ctxShapeId = null; orderSelection("backward")') Send Backward
+          ng-container(*ngIf='selectionCount > 1 || selectionHasGroup')
+            .ctx-sep
+            button.ctx-item(type='button', *ngIf='selectionCount > 1', (click)='$event.stopPropagation(); ctxShapeId = null; groupSelection()') Group
+            button.ctx-item(type='button', *ngIf='selectionHasGroup', (click)='$event.stopPropagation(); ctxShapeId = null; ungroupSelection()') Ungroup
           .ctx-sep
           button.ctx-item.ctx-danger(type='button', [disabled]='isShapeLocked(ctxShapeId!)', (click)='$event.stopPropagation(); deleteAnnotation(ctxShapeId!); ctxShapeId = null') Delete Shape
           button.ctx-item.ctx-close(type='button', (click)='$event.stopPropagation(); ctxShapeId = null') Cancel
@@ -2453,12 +2566,13 @@
         )
 
         //- ── Shape properties ──────────────────────────────────────────
-        .shape-props(*ngIf='selectedShapeId && getSelectedShape() && !propsSidebarCollapsed')
+        .shape-props(*ngIf='panelShape as ps')
           .shape-props-header
-            span {{ (getSelectedShape()?.type || 'rectangle') | titlecase }} Properties
-            button.shape-props-close(type='button', (click)='selectedShapeId = null') ✕
+            span(*ngIf='panelShapeCount === 1') {{ ps.type === 'line' ? (ps.arrowEnd || ps.arrowStart ? 'Arrow' : 'Line') : ((ps.type || 'rectangle') | titlecase) }} Properties
+            span(*ngIf='panelShapeCount > 1') {{ panelShapeCount }} shapes
+            button.shape-props-close(type='button', (click)='selectedShapeId = null; selectedShapeIds.clear()') ✕
           .shape-props-body
-            //- Color preset grid
+            //- Colour presets (fill + border; lines take the border colour)
             .shape-color-grid
               .shape-color-swatch(
                 *ngFor='let p of SHAPE_PRESETS',
@@ -2467,14 +2581,14 @@
                 [style.border-color]='p.stroke',
                 (click)='applyShapePreset(p)'
               )
-            label.shape-prop-row
+            label.shape-prop-row(*ngIf='panelShapeCount === 1 && ps.type !== "line"')
               span Label
               input.shape-prop-input(
                 type='text',
-                [value]='getSelectedShape()?.label || getSelectedShape()?.text || ""',
+                [value]='ps.label || ps.text || ""',
                 (input)='onShapePropChange("label", $event)'
               )
-            label.shape-prop-row
+            label.shape-prop-row(*ngIf='!panelIsLine')
               span Fill Color
               .color-input-wrap
                 input.shape-prop-color(
@@ -2482,26 +2596,37 @@
                   [value]='shapeFillHex()',
                   (input)='onShapePropChange("fillColor", $event)'
                 )
-                span.color-label {{ getSelectedShape()?.fillColor || 'rgba(30,58,95,0.35)' }}
+                span.color-label {{ ps.fillColor || '#0f2744' }}
             label.shape-prop-row
-              span Border Color
+              span {{ panelIsLine ? 'Line Color' : 'Border Color' }}
               .color-input-wrap
                 input.shape-prop-color(
                   type='color',
-                  [value]='getSelectedShape()?.strokeColor || "#3b82f6"',
+                  [value]='ps.strokeColor || "#3b82f6"',
                   (input)='onShapePropChange("strokeColor", $event)'
                 )
-                span.color-label {{ getSelectedShape()?.strokeColor || '#3b82f6' }}
+                span.color-label {{ ps.strokeColor || '#3b82f6' }}
             label.shape-prop-row
-              span Border Width
+              span {{ panelIsLine ? 'Line Width' : 'Border Width' }}
               input.shape-prop-input.narrow(
                 type='number',
                 min='0',
-                max='10',
+                max='20',
                 step='1',
-                [value]='getSelectedShape()?.strokeWidth ?? 2',
+                [value]='ps.strokeWidth ?? (ps.type === "line" ? 2 : 1.5)',
                 (input)='onShapePropChange("strokeWidth", $event)'
               )
+            .shape-prop-row
+              span {{ panelIsLine ? 'Line Style' : 'Border Style' }}
+              .shape-seg
+                button.shape-seg-btn(type='button', [class.on]='!ps.strokeDash || ps.strokeDash === "solid"', (click)='setShapeStyle("strokeDash", "")', title='Solid') ━
+                button.shape-seg-btn(type='button', [class.on]='ps.strokeDash === "dashed"', (click)='setShapeStyle("strokeDash", "dashed")', title='Dashed') ╍
+                button.shape-seg-btn(type='button', [class.on]='ps.strokeDash === "dotted"', (click)='setShapeStyle("strokeDash", "dotted")', title='Dotted') ┈
+            .shape-prop-row(*ngIf='panelHasLine')
+              span Arrows
+              .shape-seg
+                button.shape-seg-btn(type='button', [class.on]='ps.arrowStart', (click)='toggleShapeStyle("arrowStart")', title='Arrowhead at the start') ◀
+                button.shape-seg-btn(type='button', [class.on]='ps.arrowEnd', (click)='toggleShapeStyle("arrowEnd")', title='Arrowhead at the end') ▶
             label.shape-prop-row
               span Opacity
               input.shape-prop-range(
@@ -2509,29 +2634,81 @@
                 min='0.1',
                 max='1',
                 step='0.05',
-                [value]='getSelectedShape()?.opacity ?? 1',
+                [value]='ps.opacity ?? (ps.type === "line" ? 1 : 0.85)',
                 (input)='onShapePropChange("opacity", $event)'
               )
-            label.shape-prop-row(*ngIf='getSelectedShape()?.type === "rectangle"')
+            label.shape-prop-row(*ngIf='ps.type === "rectangle"')
               span Corner Radius
               input.shape-prop-input.narrow(
                 type='number',
                 min='0',
                 max='40',
                 step='2',
-                [value]='getSelectedShape()?.cornerRadius ?? 8',
+                [value]='ps.cornerRadius ?? 10',
                 (input)='onShapePropChange("cornerRadius", $event)'
               )
-            label.shape-prop-row
+            label.shape-prop-row(*ngIf='panelShapeCount === 1 && ps.type !== "line"')
               span Rotation
               input.shape-prop-range(
                 type='range',
                 min='0',
                 max='360',
                 step='15',
-                [value]='getSelectedShape()?.rotation ?? 0',
+                [value]='ps.rotation ?? 0',
                 (input)='onShapePropChange("rotation", $event)'
               )
+              input.shape-prop-input.narrow(
+                type='number',
+                min='0',
+                max='359',
+                step='1',
+                title='Exact angle in degrees',
+                [value]='ps.rotation ?? 0',
+                (input)='onShapePropChange("rotation", $event)'
+              )
+
+            //- Text
+            ng-container(*ngIf='!panelIsLine')
+              .shape-props-section Text
+              label.shape-prop-row
+                span Size
+                input.shape-prop-input.narrow(
+                  type='number',
+                  min='6',
+                  max='72',
+                  step='1',
+                  [value]='ps.fontSize ?? 12',
+                  (input)='onShapePropChange("fontSize", $event)'
+                )
+              label.shape-prop-row
+                span Color
+                .color-input-wrap
+                  input.shape-prop-color(
+                    type='color',
+                    [value]='ps.fontColor || shapeLabelColor(ps)',
+                    (input)='onShapePropChange("fontColor", $event)'
+                  )
+                  button.shape-seg-btn.small(
+                    type='button',
+                    *ngIf='ps.fontColor',
+                    (click)='setShapeStyle("fontColor", "")',
+                    title='Back to automatic (contrasts with the fill)'
+                  ) auto
+              .shape-prop-row
+                span Style
+                .shape-seg
+                  button.shape-seg-btn(type='button', [class.on]='(ps.fontWeight ?? "bold") === "bold"', (click)='toggleShapeStyle("fontWeight")', title='Bold')
+                    b B
+                  button.shape-seg-btn(type='button', [class.on]='ps.fontItalic', (click)='toggleShapeStyle("fontItalic")', title='Italic')
+                    i I
+                .shape-seg
+                  button.shape-seg-btn(type='button', [class.on]='ps.textAlign === "left"', (click)='setShapeStyle("textAlign", "left")', title='Align left') ⇤
+                  button.shape-seg-btn(type='button', [class.on]='!ps.textAlign || ps.textAlign === "center"', (click)='setShapeStyle("textAlign", "")', title='Centre') ↔
+                  button.shape-seg-btn(type='button', [class.on]='ps.textAlign === "right"', (click)='setShapeStyle("textAlign", "right")', title='Align right') ⇥
+
+            .shape-props-actions
+              button.shape-seg-btn.wide(type='button', (click)='copyShapeStyle()', title='Ctrl/Cmd+Shift+C') Copy style
+              button.shape-seg-btn.wide(type='button', [disabled]='!hasStyleClipboard', (click)='pasteShapeStyle()', title='Ctrl/Cmd+Shift+V') Paste style
 
       //- ── IPAM panel ─────────────────────────────────────────────────────
       .ipam-panel([class.open]='showIpam')
@@ -2709,7 +2886,7 @@
             tr(*ngIf='inventoryEntries.length === 0')
               td.inv-empty(colspan='8') No devices in topology
             tr(
-              *ngFor='let e of inventoryEntries',
+              *ngFor='let e of inventoryEntries; trackBy: trackInvEntry',
               [class.inv-row-alarm]='e.hasActiveAlarm'
             )
               td

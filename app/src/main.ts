@@ -60,6 +60,15 @@ process.on('unhandledRejection', (reason: any) => {
     console.error('[unhandledRejection]', reason)
 })
 
+/**
+ * Run Angular in production mode in installed builds (and with --prod-mode
+ * for local testing). Dev mode runs every change detection twice and adds
+ * assertions — noticeably slower canvas rendering on large topologies.
+ */
+function useAngularProdMode (): boolean {
+    return app.isPackaged || process.argv.includes('--prod-mode')
+}
+
 function _testSshConnection (payload: SshPayload): Promise<SshResult> {
     return new Promise(resolve => {
         const conn = new Client()
@@ -366,6 +375,7 @@ function createWindow (initialTopologyJson?: string): BrowserWindow {
     const query: Record<string, string> = initialTopologyJson
         ? { t: Buffer.from(initialTopologyJson).toString('base64') }
         : {}
+    if (useAngularProdMode()) { query.prod = '1' }
 
     win.loadFile(htmlPath, { query })
 
@@ -549,7 +559,7 @@ ipcMain.handle('open-help-window', async (_event) => {
             preload: path.join(__dirname, 'preload.js'),
         },
     })
-    helpWindow.loadFile(htmlPath, { query: { mode: 'help' } })
+    helpWindow.loadFile(htmlPath, { query: { mode: 'help', ...(useAngularProdMode() ? { prod: '1' } : {}) } })
     helpWindow.on('resize', () => {
         if (!helpWindow || helpWindow.isDestroyed()) { return }
         const [w, h] = helpWindow.getSize()

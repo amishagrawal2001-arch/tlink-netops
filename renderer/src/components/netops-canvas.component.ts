@@ -40,11 +40,19 @@ import { NodeQuery, queryNodes, similarQuery } from '../services/node-query'
 import type { SelectMatchingResult } from './select-matching.component'
 import type { TableCanvasSelection } from './topology-table.component'
 import type { TableEntity } from '../services/table-model'
+import { marqueeHits, rotatedBounds } from '../services/canvas-select'
+import { ResizeHandle, STYLE_KEYS, lineEndpoints, lineFromPoints, minShapeSize, resizeBox, snapLineAngle } from '../services/shape-geometry'
 
 interface PendingLink { sourceNodeId: string; sourcePortId: string; sourceAnnotationId?: string; anchorX?: number; anchorY?: number }
 interface PortPickerOption { port: NodePort; available: boolean; displayLabel?: string }
 
 let _nextInstanceId = 0
+
+interface InventoryEntryRow {
+    nodeId: string; nodeLabel: string; osVersion: string; model: string
+    cpu: string; mem: string; uptime: string; lastPolled: string; pollError: string
+    hasActiveAlarm: boolean; cpuHigh: boolean; memHigh: boolean
+}
 
 @Component({
     selector: 'netops-canvas',
@@ -907,7 +915,9 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
             subsections: [
                 { title: 'Canvas Navigation', content: `
 <ul class="help-list">
-  <li><strong>Pan</strong> — Click and drag the canvas background</li>
+  <li><strong>Select an area</strong> — Drag on empty canvas (hold <kbd>Shift</kbd> to add to the selection)</li>
+  <li><strong>Pan</strong> — Hold <kbd>Space</kbd> and drag, drag with the middle button, or two-finger scroll</li>
+  <li><strong>Move a group</strong> — Drag any selected device to move the whole selection</li>
   <li><strong>Zoom</strong> — Scroll wheel or <kbd>Ctrl</kbd>+scroll</li>
   <li><strong>Fit to view</strong> — Click the fit button in zoom controls or press <kbd>Ctrl</kbd>+<kbd>0</kbd></li>
   <li><strong>Minimap</strong> — Click on the minimap to jump to that area</li>
@@ -1527,7 +1537,8 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         { type: 'cloud', icon: '☁', label: 'Cloud' },
         { type: 'arrow-right', icon: '➤', label: 'Arrow (Single)' },
         { type: 'arrow-double', icon: '⟺', label: 'Arrow (Double)' },
-        { type: 'line-h', icon: '─', label: 'Line' },
+        { type: 'line', icon: '╱', label: 'Line' },
+        { type: 'line-arrow', icon: '↗', label: 'Arrow line' },
     ]
 
     get filteredShapes (): { type: string; icon: string; label: string }[] {
@@ -1878,6 +1889,29 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     // Rubber band (marquee) selection
     private _rubberBand = false
+    /** Shift/Ctrl/Cmd held when the sweep started → add to the selection. */
+    private _rubberBandAdd = false
+    /** Space held → left-drag on empty canvas pans instead of sweep-selecting. */
+    spaceHeld = false
+    /** Dragging one node of a multi-selection moves the whole selection. */
+    private _groupDrag: {
+        nodes: Map<string, { x: number; y: number }>
+        shapes: Map<string, { x: number; y: number }>
+        x0: number
+        y0: number
+    } | null = null
+    /** Latest pointer during a node drag; applied once per animation frame. */
+    private _pendingDrag: { x: number; y: number; free: boolean } | null = null
+    private _dragRaf: number | null = null
+    /** Set while the canvas itself emits a position-only change so the
+     *  topology subscription skips the full link-cache wipe. */
+    private _geomOnlyUpdate = false
+    /** A sweep just ended — ignore its trailing background click. Reset on
+     *  every background mousedown so a release outside the canvas (no
+     *  click) can't swallow the user's next real click. */
+    private _sweepJustEnded = false
+    /** A group drag just ended — the trailing click must not collapse the selection. */
+    private _suppressNodeClick = false
     rubberBandRect: { x: number; y: number; w: number; h: number } | null = null
     private _rubberBandOrigin = { x: 0, y: 0 }
 
@@ -1918,9 +1952,16 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         if (ev.button !== 0 || !this._isActiveTab || this.viewMode !== '2d') { return }
         const svg = this.svgRef?.nativeElement
         if (!svg || !svg.contains(ev.target as Node)) { return }
+        this._endEditBurst()
+        this._pressClient = { x: ev.clientX, y: ev.clientY }
+        this._lastMoveClient = null
         if (this._gestureOpen) { this.svc.endTransaction() }
         this.svc.beginTransaction()
         this._gestureOpen = true
+        // The canvas doesn't move during a drag: read its screen origin once
+        // instead of forcing a layout in svgPt() on every mousemove.
+        const r = svg.getBoundingClientRect()
+        this._gestureSvgOrigin = { left: r.left, top: r.top }
     }
     private readonly _onGestureUp = (): void => {
         if (!this._gestureOpen) { return }
@@ -1928,7 +1969,15 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         // creation) still land inside this gesture's undo step.
         setTimeout(() => this._closeGesture(), 0)
     }
+    private _gestureSvgOrigin: { left: number; top: number } | null = null
+    /** Pointer at gesture start / last handled move (client px) — see onMouseUp. */
+    private _pressClient: { x: number; y: number } | null = null
+    private _lastMoveClient: { x: number; y: number } | null = null
+
     private _closeGesture (): void {
+        this._gestureSvgOrigin = null
+        this._pressClient = null
+        this._lastMoveClient = null
         if (!this._gestureOpen) { return }
         this._gestureOpen = false
         this.svc.endTransaction()
@@ -1981,6 +2030,36 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         return anns.filter(a => this._visibleAnnotationIds.has(a.id))
     }
 
+    // ── Canvas size cache ────────────────────────────────────────────────────
+    // getBoundingClientRect() forces a synchronous layout. It was read from
+    // template bindings (minimapViewport ×4) and the visibility pass on every
+    // render, i.e. after each drag frame's DOM update — ~70% of frame time on
+    // a 200-device fabric. The size only changes on resize, so observe it.
+    private _svgSize = { w: 0, h: 0 }
+    private _svgResizeObs?: ResizeObserver
+
+    private _observeSvgSize (): void {
+        const el = this.svgRef?.nativeElement
+        if (!el || typeof ResizeObserver === 'undefined') { return }
+        this._svgResizeObs = new ResizeObserver(entries => {
+            const r = entries[entries.length - 1].contentRect
+            if (r.width === this._svgSize.w && r.height === this._svgSize.h) { return }
+            this._svgSize = { w: r.width, h: r.height }
+            this._invalidateViewport()
+            this.cdr.markForCheck()
+        })
+        this._svgResizeObs.observe(el)
+    }
+
+    /** Canvas size in CSS px without forcing layout (falls back once before the observer reports). */
+    private _canvasSize (): { w: number; h: number } {
+        if (!this._svgSize.w || !this._svgSize.h) {
+            const r = this.svgRef?.nativeElement?.getBoundingClientRect()
+            if (r) { this._svgSize = { w: r.width, h: r.height } }
+        }
+        return this._svgSize
+    }
+
     /** Recompute which elements are inside the visible viewport */
     private _recomputeVisibility (): void {
         this._vpDirty = false
@@ -1988,9 +2067,9 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         this._visibleLinkIds.clear()
         this._visibleAnnotationIds.clear()
 
-        const svgEl = this.svgRef?.nativeElement
-        if (!svgEl) { return }
-        const r = svgEl.getBoundingClientRect()
+        if (!this.svgRef?.nativeElement) { return }
+        const sz = this._canvasSize()
+        const r = { width: sz.w, height: sz.h }
         // Compute the world-space bounding box of the viewport with generous padding
         const pad = 200  // extra pixels in world space to avoid pop-in
         const vLeft   = (-this.vpX / this.vpScale) - pad
@@ -2162,6 +2241,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit (): void {
+        this._observeSvgSize()
         document.addEventListener('mousedown', this._onGestureDown, true)
         window.addEventListener('mouseup', this._onGestureUp, true)
         window.addEventListener('blur', this._onGestureUp)
@@ -2209,10 +2289,16 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
             this.svc.topology$.subscribe(t => {
                 this.topology = t
                 this._rebuildMaps()
-                this._invalidateLinkCaches()
+                // A drag frame only moves nodes; the drag code already
+                // dropped the cached paths of links touching them. Wiping
+                // every link's path here re-routed the whole topology on
+                // each mouse event, which is what made dragging stutter.
+                if (!this._geomOnlyUpdate) {
+                    this._invalidateLinkCaches()
+                    this._pruneSelectionIds()
+                    this._computeNodeStubs()
+                }
                 this._invalidateViewport()
-                this._pruneSelectionIds()
-                this._computeNodeStubs()
                 this.cdr.markForCheck()
             }),
             this.svc.selectedNode$.subscribe(id => { this.selectedNodeId = id; this.cdr.markForCheck() }),
@@ -2247,6 +2333,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy (): void {
+        this._svgResizeObs?.disconnect()
         document.removeEventListener('mousedown', this._onGestureDown, true)
         window.removeEventListener('mouseup', this._onGestureUp, true)
         window.removeEventListener('blur', this._onGestureUp)
@@ -2533,7 +2620,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     private svgPt (ev: MouseEvent): { x: number; y: number } {
         if (!this.svgRef?.nativeElement) { return { x: 0, y: 0 } }
-        const r = this.svgRef.nativeElement.getBoundingClientRect()
+        const r = this._gestureSvgOrigin ?? this.svgRef.nativeElement.getBoundingClientRect()
         return {
             x: (ev.clientX - r.left - this.vpX) / this.vpScale,
             y: (ev.clientY - r.top  - this.vpY) / this.vpScale,
@@ -2652,14 +2739,13 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     }
 
     get minimapViewport (): { x: number; y: number; w: number; h: number } {
-        const svgEl = this.svgRef?.nativeElement
-        if (!svgEl) { return { x: 0, y: 0, w: 100, h: 100 } }
-        const r = svgEl.getBoundingClientRect()
+        if (!this.svgRef?.nativeElement) { return { x: 0, y: 0, w: 100, h: 100 } }
+        const sz = this._canvasSize()
         return {
             x: -this.vpX / this.vpScale,
             y: -this.vpY / this.vpScale,
-            w: r.width / this.vpScale,
-            h: r.height / this.vpScale,
+            w: sz.w / this.vpScale,
+            h: sz.h / this.vpScale,
         }
     }
 
@@ -2724,18 +2810,10 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         // Palette shape drop
         const shapeType = ev.dataTransfer?.getData('shapeType') || this._pendingShapeDrop
         this._pendingShapeDrop = null
-        const validShapes = ['rectangle', 'circle', 'diamond', 'triangle', 'star', 'hexagon', 'parallelogram', 'cylinder', 'cloud', 'arrow-right', 'arrow-double', 'line-h']
+        const validShapes = ['rectangle', 'circle', 'diamond', 'triangle', 'star', 'hexagon', 'parallelogram', 'cylinder', 'cloud', 'arrow-right', 'arrow-double', 'line-h', 'line', 'line-arrow']
         if (shapeType && validShapes.includes(shapeType)) {
             const { x, y } = this.svgPt(ev as unknown as MouseEvent)
-            const sizes: Record<string, [number, number]> = {
-                circle: [100, 100], diamond: [100, 100], star: [100, 100], hexagon: [100, 100],
-                cylinder: [100, 70], cloud: [140, 90], 'arrow-right': [120, 60], 'arrow-double': [140, 60], 'line-h': [120, 10],
-            }
-            const [w, h] = sizes[shapeType] ?? [120, 80]
-            const shape = this.svc.addShape(shapeType as any, x - w / 2, y - h / 2, w, h)
-            this.selectedShapeId = shape.id
-            this.statusMsg = `Added ${shapeType}`
-            this.cdr.markForCheck()
+            this._insertShape(shapeType, x, y)
             return
         }
         // Template drop
@@ -2833,26 +2911,37 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     // ── Canvas background ───────────────────────────────────────────────────
 
     onBgMouseDown (ev: MouseEvent): void {
+        this._sweepJustEnded = false
         if (this.pendingLink) { return }
         if (this.portPickerCtx) { return }   // don't pan/close while port picker is open
-        if (ev.button === 0 || ev.button === 1) {
-            // Shift-drag on empty canvas → rubber band selection
-            if (this._isMultiSelectIntent(ev) && ev.button === 0) {
-                const pt = this.svgPt(ev)
-                this._rubberBand = true
-                this._rubberBandOrigin = { x: pt.x, y: pt.y }
-                this.rubberBandRect = { x: pt.x, y: pt.y, w: 0, h: 0 }
-                this.cdr.markForCheck()
-                return
-            }
+        // Space+drag or middle-drag pans (two-finger scroll pans too).
+        if (ev.button === 1 || (ev.button === 0 && this.spaceHeld)) {
+            ev.preventDefault()
             this._panning = true
             this._panMoved = false
             this.closeCtxMenu()
+            return
         }
+        if (ev.button !== 0) { return }
+        // Plain drag on empty canvas → sweep (marquee) select, like draw.io.
+        // Only from the drawing surface — not toolbars / banners on top of it.
+        const target = ev.target as Element | null
+        if (!target?.closest?.('svg.netops-svg')) { return }
+        const pt = this.svgPt(ev)
+        this._rubberBand = true
+        this._rubberBandAdd = this._isMultiSelectIntent(ev)
+        this._rubberBandOrigin = { x: pt.x, y: pt.y }
+        this.rubberBandRect = { x: pt.x, y: pt.y, w: 0, h: 0 }
+        this.closeCtxMenu()
+        this.cdr.markForCheck()
     }
 
     onBgClick (): void {
         this.closeMenus()
+        if (this._sweepJustEnded) {
+            this._sweepJustEnded = false
+            return
+        }
         if (this._ignoreNextBgClick) {
             this._ignoreNextBgClick = false
             return
@@ -2896,6 +2985,49 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         this._dragOX = pt.x - node.x
         this._dragOY = pt.y - node.y
         this.dragGhostOrigin = { x: node.x, y: node.y }
+        this._suppressNodeClick = false
+        this._pendingDrag = null
+        // Grabbing an unselected grouped device selects its group first, so
+        // the drag moves the whole group (Alt: just this device).
+        if (node.groupId && !ev.altKey && !this._isMultiSelectIntent(ev) && !this.selectedNodeIds.has(node.id)) {
+            this.selectedNodeIds = new Set([node.id])
+            this.selectedShapeIds.clear()
+            this.selectedShapeId = null
+            this.selectedLinkIds.clear()
+            this._expandGroupSelection()
+            this._syncPrimarySelection()
+            this.statusMsg = this._selectionStatus()
+            this._suppressNodeClick = true   // the click must not narrow it back
+        }
+        // Grabbing a node that is part of a multi-selection drags all of it.
+        this._groupDrag = null
+        if (this.selectedNodeIds.has(node.id) && this.selectedNodeIds.size + this.selectedShapeIds.size > 1) {
+            this._groupDrag = this._buildGroupDrag(node.x, node.y)
+        }
+    }
+
+    /**
+     * Start positions of everything a group drag moves: selected devices,
+     * selected unlocked shapes, and the devices inside any selected zone
+     * (a zone carries its members, like a draw.io container).
+     */
+    private _buildGroupDrag (x0: number, y0: number): NonNullable<NetopsCanvasComponent['_groupDrag']> {
+        const nodes = new Map<string, { x: number; y: number }>()
+        const addNode = (id: string): void => {
+            const n = this._nodeMap.get(id)
+            if (n && !nodes.has(id)) { nodes.set(id, { x: n.x, y: n.y }) }
+        }
+        this.selectedNodeIds.forEach(addNode)
+        const shapes = new Map<string, { x: number; y: number }>()
+        const shapeIds = new Set(this.selectedShapeIds)
+        if (this.selectedShapeId) { shapeIds.add(this.selectedShapeId) }
+        for (const id of shapeIds) {
+            const a = this._annotationMap.get(id)
+            if (!a || a.locked) { continue }
+            shapes.set(id, { x: a.x, y: a.y })
+            if (a.isZone) { a.zoneNodeIds?.forEach(addNode) }
+        }
+        return { nodes, shapes, x0, y0 }
     }
 
     onNodeMouseUp (ev: MouseEvent, node: TopologyNode): void {
@@ -2942,6 +3074,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     onNodeClick (ev: MouseEvent, node: TopologyNode): void {
         ev.stopPropagation()
+        if (this._suppressNodeClick) { this._suppressNodeClick = false; return }
         this.closeCtxMenu()
         this.closeCtxLinkMenu()
         this.closePortPicker()
@@ -2994,8 +3127,11 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
         this.selectedNodeIds = new Set([node.id])
         this.selectedLinkIds.clear()
+        if (!ev.altKey) { this._expandGroupSelection() }
         this._syncPrimarySelection()
-        this.statusMsg = `Selected: ${node.label}`
+        this.statusMsg = this.selectedNodeIds.size + this.selectedShapeIds.size > 1
+            ? this._selectionStatus()
+            : `Selected: ${node.label}`
     }
 
     onNodeRightClick (ev: MouseEvent, node: TopologyNode): void {
@@ -4754,9 +4890,26 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this._handleClipboardImagePaste(ev)
     }
 
+    @HostListener('window:keyup', ['$event'])
+    onSpaceKeyUp (ev: KeyboardEvent): void {
+        if (ev.code === 'Space' && this.spaceHeld) { this.spaceHeld = false; this.cdr.markForCheck() }
+    }
+
+    /** Releasing Space in another window must not leave pan mode stuck on. */
+    @HostListener('window:blur')
+    onSpaceWindowBlur (): void {
+        if (this.spaceHeld) { this.spaceHeld = false; this.cdr.markForCheck() }
+    }
+
     @HostListener('window:keydown', ['$event'])
     onKeyDown (ev: KeyboardEvent): void {
         if (!this._isActiveTab) { return }
+        // Hold Space to pan with a left-drag (plain drag sweep-selects).
+        if (ev.code === 'Space' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !this._isTextInputTarget(ev.target)) {
+            ev.preventDefault()
+            if (!this.spaceHeld) { this.spaceHeld = true; this.cdr.markForCheck() }
+            return
+        }
         // Admin panel: Ctrl+Shift+L
         if (ev.ctrlKey && ev.shiftKey && ev.key === 'L') {
             ev.preventDefault()
@@ -4904,11 +5057,32 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // Ctrl/Cmd+Shift+C / V → copy / paste shape style (draw.io)
+        if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && (ev.key.toLowerCase() === 'c' || ev.key.toLowerCase() === 'v')
+            && (this.selectedShapeIds.size || this.selectedShapeId)) {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            if (ev.key.toLowerCase() === 'c') { this.copyShapeStyle() } else { this.pasteShapeStyle() }
+            return
+        }
+
         if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'c') {
             if (this._isTextInputTarget(ev.target)) { return }
             ev.preventDefault()
-            if (this.selectedNodeIds.size) { this.copyNodes(); return }
-            if (this.selectedShapeIds.size > 0 || this.selectedShapeId) { this.copyShape(); return }
+            const hasNodes = this.selectedNodeIds.size > 0
+            const hasShapes = this.selectedShapeIds.size > 0 || !!this.selectedShapeId
+            if (hasNodes || hasShapes) {
+                // Devices and shapes copy together; a fresh copy replaces both.
+                this._clipboard = []
+                this._clipboardLinks = []
+                this._shapeClipboard = []
+                if (hasNodes) { this.copyNodes() }
+                if (hasShapes) { this.copyShape() }
+                if (hasNodes && hasShapes) {
+                    this.statusMsg = `Copied ${this._clipboard.length} device(s) and ${this._shapeClipboard.length} shape(s)`
+                }
+                return
+            }
             if (this.selectedLinkIds.size) { this.copyLink(); return }
         }
 
@@ -4916,8 +5090,47 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             if (this._isTextInputTarget(ev.target)) { return }
             if (this._linkClipboard && !this._clipboard.length && !this._shapeClipboard.length) { this.pasteLink(); return }
             if (this._shapeClipboard.length && !this._clipboard.length) { this.pasteShape(); return }
+            if (this._shapeClipboard.length && this._clipboard.length) { this._pasteMixed(); return }
             this.pasteNodes()
             return
+        }
+
+        // Ctrl/Cmd+G group, +Shift ungroup (draw.io)
+        if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'g') {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            if (ev.shiftKey) { this.ungroupSelection() } else { this.groupSelection() }
+            return
+        }
+
+        // Ctrl/Cmd+] / [ → one layer forward / back; with Shift → to front / back
+        if ((ev.metaKey || ev.ctrlKey) && (ev.code === 'BracketRight' || ev.code === 'BracketLeft')) {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            const fwd = ev.code === 'BracketRight'
+            this.orderSelection(ev.shiftKey ? (fwd ? 'front' : 'back') : (fwd ? 'forward' : 'backward'))
+            return
+        }
+
+        // Ctrl/Cmd+D → duplicate the selection in place (+20, +20)
+        if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'd') {
+            if (this._isTextInputTarget(ev.target)) { return }
+            ev.preventDefault()
+            this.duplicateSelection()
+            return
+        }
+
+        // Arrow keys nudge the selection 1px; Shift moves a whole grid cell.
+        if (ev.key.startsWith('Arrow') && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+            if (this._isTextInputTarget(ev.target)) { return }
+            if (this.selectedNodeIds.size || this.selectedShapeIds.size || this.selectedShapeId) {
+                ev.preventDefault()
+                const step = ev.shiftKey ? this.gridCellSize : 1
+                const dx = ev.key === 'ArrowLeft' ? -step : ev.key === 'ArrowRight' ? step : 0
+                const dy = ev.key === 'ArrowUp' ? -step : ev.key === 'ArrowDown' ? step : 0
+                this.nudgeSelection(dx, dy)
+                return
+            }
         }
 
         if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a') {
@@ -4953,9 +5166,12 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                     return !nodeIdSet.has(link.sourceNodeId) && !nodeIdSet.has(link.targetNodeId)
                 })
 
-                explicitLinks.forEach(id => this.svc.removeLink(id))
-                this.svc.transaction(() => nodeIds.forEach(id => this.svc.removeNode(id)))
-                deletableShapeIds.forEach(id => this.svc.removeAnnotation(id))
+                // One undo step for the whole delete.
+                this.svc.transaction(() => {
+                    explicitLinks.forEach(id => this.svc.removeLink(id))
+                    nodeIds.forEach(id => this.svc.removeNode(id))
+                    deletableShapeIds.forEach(id => this.svc.removeAnnotation(id))
+                })
 
                 const removedCount = explicitLinks.length + nodeIds.length + deletableShapeIds.length
                 this.selectedNodeIds.clear()
@@ -4993,11 +5209,55 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     // ── Global mouse events ─────────────────────────────────────────────────
 
-    /** Snap a coordinate to the nearest grid line (grid = 20px) */
-    private _snap (v: number): number { const g = this.gridCellSize; return Math.round(v / g) * g }
+    /**
+     * Snap a coordinate while dragging/placing. With the grid shown it snaps
+     * to a quarter of a grid cell (10px on the default 40px grid) — snapping
+     * to whole 40px cells made nodes jump instead of following the mouse.
+     * With the grid hidden it only rounds to whole pixels.
+     */
+    private _snap (v: number): number {
+        const g = this.showGrid ? this.gridCellSize / 4 : 1
+        return Math.round(v / g) * g
+    }
+
+    /** One frame of a node drag (single node or the whole selection). */
+    private _applyNodeDrag (): void {
+        const p = this._pendingDrag
+        const drag = this._dragNode
+        if (!p || !drag) { return }
+        this._pendingDrag = null
+        let rawX = p.x - this._dragOX
+        let rawY = p.y - this._dragOY
+        if (!p.free) {
+            rawX = this._snap(rawX)
+            rawY = this._snap(rawY)
+        }
+        const g = this._groupDrag
+        // Alignment guides against nodes that aren't moving with us.
+        const snapped = this._computeSnapGuides(drag.id, rawX, rawY, g ? new Set(g.nodes.keys()) : undefined)
+        this._geomOnlyUpdate = true
+        try {
+            if (g) {
+                const dx = snapped.x - g.x0
+                const dy = snapped.y - g.y0
+                const at = (m: Map<string, { x: number; y: number }>) =>
+                    [...m].map(([id, o]) => ({ id, x: o.x + dx, y: o.y + dy }))
+                this.svc.batchMove(at(g.nodes), at(g.shapes))
+                g.nodes.forEach((_, id) => this._invalidateLinkCachesForNode(id))
+                g.shapes.forEach((_, id) => this._invalidateLinkCachesForAnnotation(id))
+            } else {
+                this.svc.moveNode(drag.id, snapped.x, snapped.y)
+                this._invalidateLinkCachesForNode(drag.id)
+            }
+        } finally {
+            this._geomOnlyUpdate = false
+        }
+        this.dragCoords = { x: Math.round(snapped.x), y: Math.round(snapped.y) }
+        this._invalidateViewport()
+    }
 
     /** Compute snap guides for a dragged node against other nodes */
-    private _computeSnapGuides (draggedId: string, rawX: number, rawY: number): { x: number; y: number } {
+    private _computeSnapGuides (draggedId: string, rawX: number, rawY: number, exclude?: Set<string>): { x: number; y: number } {
         const nodes = this.topology?.nodes
         if (!nodes || nodes.length < 2) {
             this.snapGuides = []
@@ -5015,7 +5275,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const distMarkers: Array<{ x: number; y: number; dist: number; horizontal: boolean }> = []
 
         for (const n of nodes) {
-            if (n.id === draggedId) { continue }
+            if (n.id === draggedId || exclude?.has(n.id)) { continue }
             const nw = this.nodeW(n), nh = this.nodeH(n)
             const nMidX = n.x + nw / 2, nMidY = n.y + nh / 2
             const nRight = n.x + nw, nBottom = n.y + nh
@@ -5058,7 +5318,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const finalRight = snapX + dw, finalBottom = snapY + dh
 
         for (const n of nodes) {
-            if (n.id === draggedId) { continue }
+            if (n.id === draggedId || exclude?.has(n.id)) { continue }
             const nw = this.nodeW(n), nh = this.nodeH(n)
             const nMidX = n.x + nw / 2, nMidY = n.y + nh / 2
             const nRight = n.x + nw, nBottom = n.y + nh
@@ -5136,7 +5396,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const refs: Array<{ id: string; x: number; y: number; w: number; h: number }> = []
         for (const ann of (this.topology.annotations ?? [])) {
             if (ann.id === draggedId) continue
-            refs.push({ id: ann.id, x: ann.x, y: ann.y, w: ann.width ?? 120, h: ann.height ?? 80 })
+            const b = rotatedBounds(ann)
+            refs.push({ id: ann.id, x: b.x, y: b.y, w: b.w, h: b.h })
         }
         for (const n of (this.topology.nodes ?? [])) {
             refs.push({ id: n.id, x: n.x, y: n.y, w: this.nodeW(n), h: this.nodeH(n) })
@@ -5188,24 +5449,20 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     @HostListener('mousemove', ['$event'])
     onMouseMove (ev: MouseEvent): void {
+        this._lastMoveClient = { x: ev.clientX, y: ev.clientY }
         if (this._handleNodeResize(ev)) { return }
         if (this._handleShapeResize(ev)) { return }
+        if (this._handleLineEndDrag(ev)) { return }
         if (this._dragNode) {
+            // Mouse events can arrive several times per frame; render once.
             const pt = this.svgPt(ev)
-            let rawX = pt.x - this._dragOX
-            let rawY = pt.y - this._dragOY
-            if (!ev.shiftKey) {
-                rawX = this._snap(rawX)
-                rawY = this._snap(rawY)
+            this._pendingDrag = { x: pt.x, y: pt.y, free: ev.shiftKey || ev.altKey }
+            if (this._dragRaf === null) {
+                this._dragRaf = requestAnimationFrame(() => {
+                    this._dragRaf = null
+                    this._applyNodeDrag()
+                })
             }
-            // Apply snap guides (Figma-style alignment)
-            const snapped = this._computeSnapGuides(this._dragNode.id, rawX, rawY)
-            this.svc.moveNode(this._dragNode.id, snapped.x, snapped.y)
-            // Show drag coordinates
-            this.dragCoords = { x: Math.round(snapped.x), y: Math.round(snapped.y) }
-            // Invalidate link caches for links connected to this node
-            this._invalidateLinkCachesForNode(this._dragNode.id)
-            this._invalidateViewport()
             return
         }
         if (this._dragLinkId) {
@@ -5232,13 +5489,35 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             const pt = this.svgPt(ev)
             let newX = ev.shiftKey ? pt.x - this._dragAnnOX : this._snap(pt.x - this._dragAnnOX)
             let newY = ev.shiftKey ? pt.y - this._dragAnnOY : this._snap(pt.y - this._dragAnnOY)
-            // Snap guides for shape dragging
+            // Snap guides for shape dragging — on the box the shape visibly
+            // occupies. A rotated line used to align its invisible unrotated
+            // box, so it jumped sideways to line up with nothing.
             if (!ev.shiftKey) {
-                const snapped = this._computeShapeSnapGuides(this._dragAnnotation.id, newX, newY,
-                    this._dragAnnotation.width ?? 120, this._dragAnnotation.height ?? 80)
-                newX = snapped.x; newY = snapped.y
+                const vb = rotatedBounds({ ...this._dragAnnotation, x: newX, y: newY })
+                const snapped = this._computeShapeSnapGuides(this._dragAnnotation.id, vb.x, vb.y, vb.w, vb.h)
+                newX += snapped.x - vb.x
+                newY += snapped.y - vb.y
             } else {
                 this.snapGuides = []; this.snapDistanceMarkers = []
+            }
+            // Dragging one shape of a multi-selection moves all of it.
+            const g = this._groupDrag
+            if (g) {
+                const gdx = newX - g.x0
+                const gdy = newY - g.y0
+                if (gdx || gdy) { this._shapeDragMoved = true }
+                const at = (m: Map<string, { x: number; y: number }>) =>
+                    [...m].map(([id, o]) => ({ id, x: o.x + gdx, y: o.y + gdy }))
+                this._geomOnlyUpdate = true
+                try {
+                    this.svc.batchMove(at(g.nodes), at(g.shapes))
+                } finally {
+                    this._geomOnlyUpdate = false
+                }
+                g.nodes.forEach((_, id) => this._invalidateLinkCachesForNode(id))
+                g.shapes.forEach((_, id) => this._invalidateLinkCachesForAnnotation(id))
+                this._invalidateViewport()
+                return
             }
             // Delta from the LIVE position: _dragAnnotation is the drag-start
             // snapshot, so diffing against it gave a cumulative offset and
@@ -5246,7 +5525,14 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             const cur = this._annotationMap.get(this._dragAnnotation.id) ?? this._dragAnnotation
             const dx = newX - cur.x
             const dy = newY - cur.y
-            this.svc.updateAnnotation(this._dragAnnotation.id, { x: newX, y: newY })
+            if (dx || dy) { this._shapeDragMoved = true }
+            // Position-only change: skip the full link-cache wipe (see node drag).
+            this._geomOnlyUpdate = true
+            try {
+                this.svc.updateAnnotation(this._dragAnnotation.id, { x: newX, y: newY })
+            } finally {
+                this._geomOnlyUpdate = false
+            }
             this._invalidateLinkCachesForAnnotation(this._dragAnnotation.id)
             this._invalidateViewport()
             // Move contained nodes (and zones nested entirely inside) with a zone.
@@ -5365,36 +5651,41 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     @HostListener('window:mouseup', ['$event'])
     onMouseUp (ev?: MouseEvent): void {
         if (!this._isActiveTab) { return }
+        // Chromium delivers mousemove once per frame but mouseup at once, so a
+        // quick flick (press → move → release inside one frame) reaches us as
+        // mouseup BEFORE its last move: a fast sweep selected nothing and a
+        // fast drag stopped short. Apply the release point first — only when
+        // it differs from the last handled position, so a plain click never
+        // moves (or grid-snaps) anything.
+        const live = this._rubberBand || this._dragNode || this._dragAnnotation || this._resizingShape || this._lineEndDrag
+        if (ev && live && this._pressClient) {
+            const last = this._lastMoveClient ?? this._pressClient
+            if (ev.clientX !== last.x || ev.clientY !== last.y) { this.onMouseMove(ev) }
+        }
         this._handleNodeResizeEnd()
         this._handleShapeResizeEnd()
+        this._lineEndDrag = null
 
         // Rubber band selection end
         if (this._rubberBand && this.rubberBandRect) {
             const r = this.rubberBandRect
             if (r.w > 5 || r.h > 5) {
-                // Select nodes within rectangle
-                for (const n of this.topology.nodes) {
-                    const nw = n.width ?? NODE_W, nh = n.height ?? NODE_H
-                    if (n.x + nw > r.x && n.x < r.x + r.w && n.y + nh > r.y && n.y < r.y + r.h) {
-                        this.selectedNodeIds.add(n.id)
-                    }
+                const hits = marqueeHits(this.topology, r, n => this.nodeW(n), n => this.nodeH(n), l => this.linkMidpoint(l))
+                if (!this._rubberBandAdd) {
+                    this.selectedNodeIds.clear()
+                    this.selectedLinkIds.clear()
+                    this.selectedShapeIds.clear()
+                    this.selectedShapeId = null
                 }
-                // Select shapes within rectangle
-                for (const a of (this.topology.annotations ?? [])) {
-                    const aw = a.width ?? 120, ah = a.height ?? 80
-                    if (a.x + aw > r.x && a.x < r.x + r.w && a.y + ah > r.y && a.y < r.y + r.h) {
-                        this.selectedShapeIds.add(a.id)
-                    }
-                }
-                // Select links whose midpoint falls within the rectangle
-                for (const l of this.topology.links) {
-                    const mid = this.linkMidpoint(l)
-                    if (mid.x >= r.x && mid.x <= r.x + r.w && mid.y >= r.y && mid.y <= r.y + r.h) {
-                        this.selectedLinkIds.add(l.id)
-                    }
-                }
+                hits.nodeIds.forEach(id => this.selectedNodeIds.add(id))
+                hits.shapeIds.forEach(id => this.selectedShapeIds.add(id))
+                hits.linkIds.forEach(id => this.selectedLinkIds.add(id))
+                this._expandGroupSelection()
                 this._syncPrimarySelection()
                 this.statusMsg = this._selectionStatus()
+                // The release fires a click on the background, which would
+                // clear the selection we just made.
+                this._sweepJustEnded = true
             }
             this._rubberBand = false
             this.rubberBandRect = null
@@ -5495,10 +5786,34 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // Apply the last pointer position the rAF hadn't rendered yet.
+        if (this._dragRaf !== null) { cancelAnimationFrame(this._dragRaf); this._dragRaf = null }
+        if (this._dragNode && this._pendingDrag) { this._applyNodeDrag() }
         // A node dropped into / out of a zone joins / leaves it.
         if (this._dragNode && this.dragCoords) {
-            this.svc.syncZoneMembership({ nodeIds: [this._dragNode.id] })
+            const moved = this._groupDrag ? [...this._groupDrag.nodes.keys()] : [this._dragNode.id]
+            this.svc.syncZoneMembership({ nodeIds: moved })
+            if (this._groupDrag) { this._suppressNodeClick = true }
         }
+        if (this._dragAnnotation) {
+            if (this._shapeDragMoved && this._groupDrag?.nodes.size) {
+                this.svc.syncZoneMembership({ nodeIds: [...this._groupDrag.nodes.keys()] })
+            } else if (!this._shapeDragMoved && this._shapeClickCollapse) {
+                // Plain click on a shape inside a multi-selection → just that
+                // shape (and its group, unless Alt was held).
+                this.selectedShapeIds = new Set([this._shapeClickCollapse])
+                this.selectedShapeId = this._shapeClickCollapse
+                this.selectedNodeIds.clear()
+                this.selectedLinkIds.clear()
+                if (!this._shapeClickAlt) { this._expandGroupSelection() }
+                this._syncPrimarySelection()
+                this.statusMsg = this._selectionStatus()
+            }
+            this._shapeClickCollapse = null
+            this._shapeDragMoved = false
+        }
+        this._groupDrag = null
+        this._pendingDrag = null
         this._dragNode = null
         this._dragAnnotation = null
         this._dragLinkId = null
@@ -10495,6 +10810,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     // ── Undo / Redo ──────────────────────────────────────────────────────────
 
     undo (): void {
+        this._endEditBurst()
         this.svc.undo()
         this.statusMsg = 'Undo'
         this._showToast('Undo')
@@ -10502,6 +10818,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     redo (): void {
+        this._endEditBurst()
         this.svc.redo()
         this.statusMsg = 'Redo'
         this._showToast('Redo')
@@ -10549,6 +10866,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const newIds = this.svc.transaction(() => {
             const created = this.svc.pasteNodes(this._clipboard, this._clipboardLinks, 40, 40)
             this.svc.syncZoneMembership({ nodeIds: created })
+            this.svc.regroupCopies(created, [])
             return created
         })
         this.selectedNodeIds = new Set(newIds)
@@ -12859,7 +13177,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     /** Build transform string for a shape group (translate + optional rotate) */
     shapeTransform (ann: Annotation): string {
         const t = `translate(${ann.x},${ann.y})`
-        if (!ann.rotation) { return t }
+        if (!ann.rotation || ann.type === 'line') { return t }
         const cx = (ann.width ?? 120) / 2, cy = (ann.height ?? 80) / 2
         return `${t} rotate(${ann.rotation},${cx},${cy})`
     }
@@ -12975,7 +13293,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     // ── Stacking order (right-click → Bring to Front / Send to Back) ────────
     // Acts on the whole selection when the right-clicked item is part of it.
 
-    ctxNodeOrder (where: 'front' | 'back'): void {
+    ctxNodeOrder (where: 'front' | 'back' | 'forward' | 'backward'): void {
         if (!this.ctxNodeId) { return }
         const ids = this.selectedNodeIds.has(this.ctxNodeId) ? [...this.selectedNodeIds] : [this.ctxNodeId]
         this.svc.reorderNodes(ids, where)
@@ -12983,7 +13301,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this.cdr.markForCheck()
     }
 
-    ctxShapeOrder (where: 'front' | 'back'): void {
+    ctxShapeOrder (where: 'front' | 'back' | 'forward' | 'backward'): void {
         if (!this.ctxShapeId) { return }
         const ids = this.selectedShapeIds.has(this.ctxShapeId) ? [...this.selectedShapeIds] : [this.ctxShapeId]
         this.svc.reorderAnnotations(ids, where)
@@ -13048,13 +13366,23 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     ctxLabelId: string | null = null
 
     /** Get all labels for a link, migrating legacy single-label if needed */
+    private static readonly NO_LABELS: readonly any[] = Object.freeze([])
+    private _legacyLabelCache = new WeakMap<TopologyLink, any[]>()
+
+    /** Same array back for an unchanged link, so the per-link *ngFor doesn't
+     *  see a "new" input on every render (it did for every unlabelled link). */
     getLinkLabels (link: TopologyLink): any[] {
         if (link.labels?.length) { return link.labels }
         if (link.userLabel) {
-            return [{ id: 'legacy', text: link.userLabel, t: 0.5, perpOffset: -14,
-                fontSize: link.labelFontSize, fontWeight: link.labelFontWeight, color: link.labelColor }]
+            let cached = this._legacyLabelCache.get(link)
+            if (!cached) {
+                cached = [{ id: 'legacy', text: link.userLabel, t: 0.5, perpOffset: -14,
+                    fontSize: link.labelFontSize, fontWeight: link.labelFontWeight, color: link.labelColor }]
+                this._legacyLabelCache.set(link, cached)
+            }
+            return cached
         }
-        return []
+        return NetopsCanvasComponent.NO_LABELS as any[]
     }
 
     /** Compute absolute SVG position for a label on a link using t + perpOffset */
@@ -13639,11 +13967,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     pasteShape (): void {
         if (!this._shapeClipboard.length) { return }
-        const newIds: string[] = []
-        for (const clipShape of this._shapeClipboard) {
-            const newId = this.svc.duplicateAnnotation(clipShape, 20, 20)
-            newIds.push(newId)
-        }
+        const newIds = this.svc.transaction(() => {
+            const ids = this._shapeClipboard.map(clipShape => this.svc.duplicateAnnotation(clipShape, 20, 20))
+            this.svc.regroupCopies([], ids)
+            return ids
+        })
         // Update clipboard to point at the new positions for chained pastes
         this._shapeClipboard = newIds.map(id =>
             (this.topology.annotations ?? []).find(a => a.id === id)!,
@@ -13652,6 +13980,249 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this.selectedShapeId = newIds.length === 1 ? newIds[0] : null
         this.statusMsg = newIds.length > 1 ? `${newIds.length} shapes pasted` : 'Shape pasted'
         this.cdr.markForCheck()
+    }
+
+    /** Paste devices and shapes copied together, as one undo step. */
+    private _pasteMixed (): void {
+        const { nodeIds, shapeIds } = this.svc.transaction(() => {
+            const created = this.svc.pasteNodes(this._clipboard, this._clipboardLinks, 40, 40)
+            const shapes = this._shapeClipboard.map(a => this.svc.duplicateAnnotation(a, 40, 40))
+            this.svc.syncZoneMembership({ nodeIds: created })
+            this.svc.regroupCopies(created, shapes)
+            return { nodeIds: created, shapeIds: shapes }
+        })
+        this._selectCreated(nodeIds, shapeIds)
+        this.statusMsg = `Pasted ${nodeIds.length} device(s) and ${shapeIds.length} shape(s)`
+    }
+
+    /**
+     * Ctrl+D — copy the selected devices (with the links between them) and
+     * shapes next to the originals, without touching the clipboard.
+     */
+    duplicateSelection (): void {
+        const nodes = this.topology.nodes.filter(n => this.selectedNodeIds.has(n.id))
+        const shapeIdSet = new Set(this.selectedShapeIds)
+        if (this.selectedShapeId) { shapeIdSet.add(this.selectedShapeId) }
+        const shapes = (this.topology.annotations ?? []).filter(a => shapeIdSet.has(a.id))
+        if (!nodes.length && !shapes.length) { return }
+        const ids = new Set(nodes.map(n => n.id))
+        const links = this.topology.links.filter(l => ids.has(l.sourceNodeId) && ids.has(l.targetNodeId))
+        const { nodeIds, shapeIds } = this.svc.transaction(() => {
+            const created = nodes.length ? this.svc.pasteNodes(nodes, links, 20, 20) : []
+            const newShapes = shapes.map(a => this.svc.duplicateAnnotation(a, 20, 20))
+            if (created.length) { this.svc.syncZoneMembership({ nodeIds: created }) }
+            this.svc.regroupCopies(created, newShapes)
+            return { nodeIds: created, shapeIds: newShapes }
+        })
+        this._selectCreated(nodeIds, shapeIds)
+        const n = nodeIds.length + shapeIds.length
+        this.statusMsg = `Duplicated ${n} item${n === 1 ? '' : 's'}`
+    }
+
+    // ── Groups ───────────────────────────────────────────────────────────────
+
+    /** Every device and shape in the same group as `item` (just itself if ungrouped). */
+    private _groupMembersOf (item: { id: string; groupId?: string }): { nodeIds: string[]; shapeIds: string[] } {
+        const isShape = (this.topology.annotations ?? []).some(a => a.id === item.id)
+        if (!item.groupId) { return isShape ? { nodeIds: [], shapeIds: [item.id] } : { nodeIds: [item.id], shapeIds: [] } }
+        return {
+            nodeIds: this.topology.nodes.filter(n => n.groupId === item.groupId).map(n => n.id),
+            shapeIds: (this.topology.annotations ?? []).filter(a => a.groupId === item.groupId).map(a => a.id),
+        }
+    }
+
+    /** Grow the selection to whole groups. */
+    private _expandGroupSelection (): void {
+        const groups = new Set<string>()
+        for (const id of this.selectedNodeIds) { const g = this._nodeMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        for (const id of this.selectedShapeIds) { const g = this._annotationMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        if (!groups.size) { return }
+        for (const n of this.topology.nodes) { if (n.groupId && groups.has(n.groupId)) { this.selectedNodeIds.add(n.id) } }
+        for (const a of this.topology.annotations ?? []) { if (a.groupId && groups.has(a.groupId)) { this.selectedShapeIds.add(a.id) } }
+        if (this.selectedShapeIds.size + this.selectedNodeIds.size > 1) { this.selectedShapeId = null }
+    }
+
+    private _selectedItemIds (): { nodeIds: string[]; shapeIds: string[] } {
+        const shapeIds = new Set(this.selectedShapeIds)
+        if (this.selectedShapeId) { shapeIds.add(this.selectedShapeId) }
+        return { nodeIds: [...this.selectedNodeIds], shapeIds: [...shapeIds] }
+    }
+
+    /** Ctrl/Cmd+G — group the selected devices and shapes. */
+    groupSelection (): void {
+        const { nodeIds, shapeIds } = this._selectedItemIds()
+        if (nodeIds.length + shapeIds.length < 2) {
+            this.statusMsg = 'Select two or more items to group'
+            this.cdr.markForCheck()
+            return
+        }
+        this.svc.groupItems(nodeIds, shapeIds)
+        this.statusMsg = `Grouped ${nodeIds.length + shapeIds.length} items — Ctrl+Shift+G to ungroup`
+        this.cdr.markForCheck()
+    }
+
+    /** Ctrl/Cmd+Shift+G — ungroup the selection (members stay selected). */
+    ungroupSelection (): void {
+        const { nodeIds, shapeIds } = this._selectedItemIds()
+        const n = this.svc.ungroupItems(nodeIds, shapeIds)
+        this.statusMsg = n ? `Ungrouped ${n} item${n === 1 ? '' : 's'}` : 'Nothing grouped in the selection'
+        this.cdr.markForCheck()
+    }
+
+    get selectionHasGroup (): boolean {
+        for (const id of this.selectedNodeIds) { if (this._nodeMap.get(id)?.groupId) { return true } }
+        for (const id of this.selectedShapeIds) { if (this._annotationMap.get(id)?.groupId) { return true } }
+        return false
+    }
+
+    get selectionCount (): number { return this.selectedNodeIds.size + this.selectedShapeIds.size + (this.selectedShapeId && !this.selectedShapeIds.has(this.selectedShapeId) ? 1 : 0) }
+
+    /** Dashed boxes around each selected group (draw.io shows the group bounds). */
+    get selectedGroupBoxes (): Array<{ x: number; y: number; w: number; h: number }> {
+        const groups = new Set<string>()
+        for (const id of this.selectedNodeIds) { const g = this._nodeMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        for (const id of this.selectedShapeIds) { const g = this._annotationMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        if (!groups.size) { return [] }
+        const out: Array<{ x: number; y: number; w: number; h: number }> = []
+        for (const g of groups) {
+            let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
+            for (const n of this.topology.nodes) {
+                if (n.groupId !== g) { continue }
+                x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y)
+                x1 = Math.max(x1, n.x + this.nodeW(n)); y1 = Math.max(y1, n.y + this.nodeH(n))
+            }
+            for (const a of this.topology.annotations ?? []) {
+                if (a.groupId !== g) { continue }
+                const b = rotatedBounds(a)
+                x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y)
+                x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h)
+            }
+            if (x0 < Infinity) { out.push({ x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16 }) }
+        }
+        return out
+    }
+
+    /** Stacking order for the selection: one layer, or all the way. */
+    orderSelection (where: 'front' | 'back' | 'forward' | 'backward'): void {
+        const { nodeIds, shapeIds } = this._selectedItemIds()
+        if (!nodeIds.length && !shapeIds.length) { return }
+        this.svc.transaction(() => {
+            if (nodeIds.length) { this.svc.reorderNodes(nodeIds, where) }
+            if (shapeIds.length) { this.svc.reorderAnnotations(shapeIds, where) }
+        })
+        const label = { front: 'Brought to front', back: 'Sent to back', forward: 'Brought forward', backward: 'Sent backward' }[where]
+        this.statusMsg = label
+        this.cdr.markForCheck()
+    }
+
+    private _selectCreated (nodeIds: string[], shapeIds: string[]): void {
+        this.selectedNodeIds = new Set(nodeIds)
+        this.selectedShapeIds = new Set(shapeIds)
+        this.selectedShapeId = shapeIds.length === 1 && !nodeIds.length ? shapeIds[0] : null
+        this.selectedLinkIds.clear()
+        this._syncPrimarySelection()
+        this.cdr.markForCheck()
+    }
+
+    /**
+     * Arrow-key nudge. Held keys / quick repeats collapse into one undo step
+     * (the step closes 700ms after the last press).
+     */
+    nudgeSelection (dx: number, dy: number): void {
+        const g = this._buildGroupDrag(0, 0)
+        if (!g.nodes.size && !g.shapes.size) { return }
+        this._coalesceEdit('nudge')
+        const at = (m: Map<string, { x: number; y: number }>) =>
+            [...m].map(([id, o]) => ({ id, x: o.x + dx, y: o.y + dy }))
+        this.svc.batchMove(at(g.nodes), at(g.shapes))
+        if (g.nodes.size) { this.svc.syncZoneMembership({ nodeIds: [...g.nodes.keys()] }) }
+        this.cdr.markForCheck()
+    }
+
+    // ── Coalesced edits (one undo step per burst) ───────────────────────────
+    // Property-panel inputs fire on every keystroke / slider tick and arrow
+    // keys auto-repeat; each used to be its own undo step. A burst on the
+    // same key shares one transaction until it goes quiet, the key changes,
+    // or a mouse gesture starts.
+    private _editBurst: { key: string; timer: ReturnType<typeof setTimeout> | null } | null = null
+
+    private _coalesceEdit (key: string, idleMs = 700): void {
+        if (this._editBurst && this._editBurst.key !== key) { this._endEditBurst() }
+        if (!this._editBurst) {
+            this.svc.beginTransaction()
+            this._editBurst = { key, timer: null }
+        }
+        if (this._editBurst.timer) { clearTimeout(this._editBurst.timer) }
+        this._editBurst.timer = setTimeout(() => this._endEditBurst(), idleMs)
+    }
+
+    private _endEditBurst (): void {
+        const b = this._editBurst
+        if (!b) { return }
+        if (b.timer) { clearTimeout(b.timer) }
+        this._editBurst = null
+        this.svc.endTransaction()
+    }
+
+    private static readonly SHAPE_SIZES: Record<string, [number, number]> = {
+        circle: [100, 100], diamond: [100, 100], star: [100, 100], hexagon: [100, 100],
+        cylinder: [100, 70], cloud: [140, 90], 'arrow-right': [120, 60], 'arrow-double': [140, 60], 'line-h': [160, 0],
+        line: [160, 0], 'line-arrow': [160, 0],
+    }
+
+    // ── Recently used shapes (palette) ──────────────────────────────────────
+    private static readonly RECENT_KEY = 'netops-recent-shapes'
+    private _recentShapeTypes: string[] = (() => {
+        try { return JSON.parse(localStorage.getItem('netops-recent-shapes') || '[]') } catch { return [] }
+    })()
+
+    get recentShapes (): Array<{ type: string; icon: string; label: string }> {
+        return this._recentShapeTypes
+            .map(t => this.allShapes.find(s => s.type === t))
+            .filter((s): s is { type: string; icon: string; label: string } => !!s)
+    }
+
+    private _noteRecentShape (type: string): void {
+        if (!this.allShapes.some(s => s.type === type)) { return }
+        this._recentShapeTypes = [type, ...this._recentShapeTypes.filter(t => t !== type)].slice(0, 6)
+        try { localStorage.setItem(NetopsCanvasComponent.RECENT_KEY, JSON.stringify(this._recentShapeTypes)) } catch { /* private mode */ }
+    }
+
+    /** Add a shape centred on (cx, cy) and select only it. */
+    private _insertShape (type: string, cx: number, cy: number): Annotation {
+        this._noteRecentShape(type)
+        const [w, h] = NetopsCanvasComponent.SHAPE_SIZES[type] ?? [120, 80]
+        const isLine = type === 'line' || type === 'line-arrow' || type === 'line-h'
+        const shape = isLine
+            ? this.svc.addLine(this._snap(cx - w / 2), this._snap(cy), this._snap(cx + w / 2), this._snap(cy),
+                type === 'line-arrow' ? { arrowEnd: true } : {})
+            : this.svc.addShape(type as any, this._snap(cx - w / 2), this._snap(cy - h / 2), w, h)
+        this.selectedShapeId = shape.id
+        this.selectedShapeIds = new Set([shape.id])
+        this.selectedNodeIds.clear()
+        this.selectedLinkIds.clear()
+        this._syncPrimarySelection()
+        this.statusMsg = `Added ${type}`
+        this.cdr.markForCheck()
+        return shape
+    }
+
+    /**
+     * Palette click (draw.io): insert in the middle of the visible canvas.
+     * Repeated clicks step +20,+20 so new shapes don't stack invisibly.
+     */
+    insertShapeAtCenter (type: string): void {
+        // Live size: one layout read per click is cheap, and the palette
+        // (filter, collapse) can change the canvas width just before.
+        const r = this.svgRef?.nativeElement?.getBoundingClientRect()
+        const sz = r ? { w: r.width, h: r.height } : this._canvasSize()
+        let cx = (sz.w / 2 - this.vpX) / this.vpScale
+        let cy = (sz.h / 2 - this.vpY) / this.vpScale
+        const [w, h] = NetopsCanvasComponent.SHAPE_SIZES[type] ?? [120, 80]
+        const taken = (x: number, y: number): boolean => (this.topology.annotations ?? [])
+            .some(a => Math.abs(a.x - this._snap(x - w / 2)) < 1 && Math.abs(a.y - this._snap(y - h / 2)) < 1)
+        for (let i = 0; i < 50 && taken(cx, cy); i++) { cx += 20; cy += 20 }
+        this._insertShape(type, cx, cy)
     }
 
     private _pendingShapeDrop: string | null = null
@@ -13671,16 +14242,109 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         ev.dataTransfer!.effectAllowed = 'copy'
     }
 
-    onShapeMouseEnter (ann: Annotation): void {
-        this.hoveredShapeId = ann.id
+    // ── Hover arrows (draw.io) ──────────────────────────────────────────────
+
+    readonly HOVER_DIRS: Array<'n' | 'e' | 's' | 'w'> = ['n', 'e', 's', 'w']
+    private static readonly HOVER_GAP = 28
+    private static readonly CLONE_GAP = 60
+    private static readonly SIDE_ANCHOR: Record<string, { x: number; y: number }> = {
+        n: { x: 0.5, y: 0 }, e: { x: 1, y: 0.5 }, s: { x: 0.5, y: 1 }, w: { x: 0, y: 0.5 },
+    }
+    private _hoverArrowPress: { id: string; dir: string; x: number; y: number } | null = null
+
+    showHoverArrows (ann: Annotation): boolean {
+        return this.hoveredShapeId === ann.id && ann.type !== 'line' && !ann.locked && !ann.isZone
+            && !this._dragAnnotation && !this._resizingShape && !this._rotatingShape
+            // Keep them while an arrow is pressed, so its click still lands.
+            && (!this._shapeDragSourceId || this._hoverArrowPress?.id === ann.id)
+            && !this.linkModeActive && !this.pendingLink
+            && this.editingShapeId !== ann.id
+    }
+
+    /** Local position + direction of one arrow, outside the middle of a side. */
+    hoverArrowTransform (ann: Annotation, d: string): string {
+        const g = NetopsCanvasComponent.HOVER_GAP
+        const w = ann.width ?? 120
+        const h = ann.height ?? 80
+        const [x, y, a] = d === 'n' ? [w / 2, -g, -90] : d === 's' ? [w / 2, h + g, 90] : d === 'w' ? [-g, h / 2, 180] : [w + g, h / 2, 0]
+        return `translate(${x},${y}) rotate(${a})`
+    }
+
+    /** Press on an arrow starts drawing a link from that side; a click without moving clones instead. */
+    onHoverArrowDown (ev: MouseEvent, ann: Annotation, d: string): void {
+        if (ev.button !== 0) { return }
+        ev.stopPropagation()
+        ev.preventDefault()
+        const pt = this.svgPt(ev)
+        this._hoverArrowPress = { id: ann.id, dir: d, x: pt.x, y: pt.y }
+        this._shapeDragSourceId = ann.id
+        this._shapeDragAnchor = NetopsCanvasComponent.SIDE_ANCHOR[d]
+        this.pendingMouse = { x: pt.x, y: pt.y }
         this.cdr.markForCheck()
     }
 
-    onShapeMouseLeave (ann: Annotation): void {
-        if (this.hoveredShapeId === ann.id) {
-            this.hoveredShapeId = null
+    onHoverArrowClick (ev: MouseEvent, ann: Annotation, d: string): void {
+        ev.stopPropagation()
+        const press = this._hoverArrowPress
+        this._hoverArrowPress = null
+        if (!press || press.id !== ann.id || press.dir !== d) { return }
+        const pt = this.svgPt(ev)
+        if (Math.hypot(pt.x - press.x, pt.y - press.y) > 4) { return }
+        this.quickClone(ann, d as 'n' | 'e' | 's' | 'w')
+    }
+
+    /**
+     * draw.io's blue-arrow click: copy the shape one gap away on that side
+     * (along the shape's own axes if it is rotated) and link the two.
+     */
+    quickClone (ann: Annotation, d: 'n' | 'e' | 's' | 'w'): string | null {
+        const gap = NetopsCanvasComponent.CLONE_GAP
+        const w = ann.width ?? 120
+        const h = ann.height ?? 80
+        const [lx, ly] = d === 'e' ? [w + gap, 0] : d === 'w' ? [-(w + gap), 0] : d === 's' ? [0, h + gap] : [0, -(h + gap)]
+        const t = (ann.rotation ?? 0) * Math.PI / 180
+        const dx = Math.round(lx * Math.cos(t) - ly * Math.sin(t))
+        const dy = Math.round(lx * Math.sin(t) + ly * Math.cos(t))
+        const opposite = { n: 's', s: 'n', e: 'w', w: 'e' }[d]
+        const id = this.svc.transaction(() => {
+            const newId = this.svc.duplicateAnnotation(ann, dx, dy)
+            this.svc.regroupCopies([], [newId])
+            const sa = NetopsCanvasComponent.SIDE_ANCHOR[d]
+            const ta = NetopsCanvasComponent.SIDE_ANCHOR[opposite]
+            this.svc.addShapeLink({
+                sourceAnnotationId: ann.id, sourceAnchorX: sa.x, sourceAnchorY: sa.y,
+                targetAnnotationId: newId, targetAnchorX: ta.x, targetAnchorY: ta.y,
+            })
+            return newId
+        })
+        this._selectCreated([], [id])
+        this.hoveredShapeId = id
+        this.statusMsg = 'Added a connected copy'
+        return id
+    }
+
+    private _hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
+    onShapeMouseEnter (ann: Annotation): void {
+        if (this._hoverLeaveTimer) { clearTimeout(this._hoverLeaveTimer); this._hoverLeaveTimer = null }
+        if (this.hoveredShapeId !== ann.id) {
+            this.hoveredShapeId = ann.id
             this.cdr.markForCheck()
         }
+    }
+
+    /** Short grace period: the hover arrows sit outside the shape, so the
+     *  pointer leaves the shape on its way to them. */
+    onShapeMouseLeave (ann: Annotation): void {
+        if (this.hoveredShapeId !== ann.id) { return }
+        if (this._hoverLeaveTimer) { clearTimeout(this._hoverLeaveTimer) }
+        this._hoverLeaveTimer = setTimeout(() => {
+            this._hoverLeaveTimer = null
+            if (this.hoveredShapeId === ann.id) {
+                this.hoveredShapeId = null
+                this.cdr.markForCheck()
+            }
+        }, 350)
     }
 
     /** Find the closest point on a rectangle's perimeter to (svgX, svgY).
@@ -13707,6 +14371,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     private _shapeVertices (ann: Annotation): { x: number; y: number }[] | null {
         const w = ann.width ?? 120, h = ann.height ?? 80, x = ann.x, y = ann.y
         switch (ann.type) {
+            case 'line': {
+                const e = lineEndpoints(ann)
+                return [{ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }]
+            }
             case 'diamond': return this._diamondVertices(ann)
             case 'triangle': return this._triangleVertices(ann)
             case 'star': {
@@ -13861,48 +14529,64 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
 
+        // Anywhere inside the shape moves it (draw.io). Links start from the
+        // band just OUTSIDE the border (.shape-edge-zone) — the old 12px band
+        // inside the border also started links, so grabbing a shape near its
+        // edge drew a link instead of moving it.
         const pt = this.svgPt(ev)
-        const w = ann.width ?? 120, h = ann.height ?? 80
-        const lx = pt.x - ann.x, ly = pt.y - ann.y
-        const edgeThreshold = 12  // px from edge to trigger link drag
-        // Skip edge-drag for shapes too small (line, thin arrows) — always drag-move instead
-        const tooSmall = w < edgeThreshold * 3 || h < edgeThreshold * 3
-        const nearEdge = !tooSmall && (lx < edgeThreshold || lx > w - edgeThreshold
-                      || ly < edgeThreshold || ly > h - edgeThreshold)
 
-        if (nearEdge && !ann.locked) {
-            // Near edge → start drag-to-connect (draw.io style)
-            ev.preventDefault()
-            const anchor = this._nearestEdgeAnchor(ann, pt.x, pt.y)
-            console.log('[shape-drag] START anchor:', anchor, 'click:', pt, 'shape:', ann.x, ann.y, ann.width, ann.height)
-            this._shapeDragSourceId = ann.id
-            this._shapeDragAnchor = anchor
-            this.pendingMouse = { x: pt.x, y: pt.y }
-            this.selectedShapeId = ann.id
-            this.cdr.markForCheck()
-            return
-        }
-
-        // Interior click → drag-to-move (with multi-select support)
         if (this._isMultiSelectIntent(ev)) {
-            if (this.selectedShapeIds.has(ann.id)) { this.selectedShapeIds.delete(ann.id) }
-            else { this.selectedShapeIds.add(ann.id) }
-            this.selectedShapeId = this.selectedShapeIds.size === 1 ? [...this.selectedShapeIds][0] : null
+            // Shift/Cmd-click toggles the whole group (Alt: just this shape).
+            const g = ev.altKey ? { nodeIds: [], shapeIds: [ann.id] } : this._groupMembersOf(ann)
+            if (this.selectedShapeIds.has(ann.id)) {
+                g.shapeIds.forEach(id => this.selectedShapeIds.delete(id))
+                g.nodeIds.forEach(id => this.selectedNodeIds.delete(id))
+            } else {
+                g.shapeIds.forEach(id => this.selectedShapeIds.add(id))
+                g.nodeIds.forEach(id => this.selectedNodeIds.add(id))
+            }
+            this.selectedShapeId = this.selectedShapeIds.size === 1 && !this.selectedNodeIds.size ? [...this.selectedShapeIds][0] : null
             this.statusMsg = this._selectionStatus()
             this.cdr.markForCheck()
             return
         }
-        this.selectedShapeId = ann.id
-        this.selectedShapeIds = new Set([ann.id])
+
+        const inMulti = this.selectedShapeIds.has(ann.id) &&
+            this.selectedShapeIds.size + this.selectedNodeIds.size > 1
+        this._shapeClickCollapse = null
+        this._shapeClickAlt = ev.altKey
+        if (inMulti) {
+            // Keep the selection so the drag moves all of it; a click
+            // without movement narrows it to this shape (or its group).
+            this._shapeClickCollapse = ann.id
+        } else {
+            this.selectedShapeId = ann.id
+            this.selectedShapeIds = new Set([ann.id])
+            this.selectedNodeIds.clear()
+            this.selectedLinkIds.clear()
+            // A grouped shape brings its whole group (Alt-click: just this one).
+            if (!ev.altKey) { this._expandGroupSelection() }
+            this._syncPrimarySelection()
+            this.statusMsg = this._selectionStatus()
+        }
+        const multiNow = this.selectedShapeIds.size + this.selectedNodeIds.size > 1
         this.ctxShapeId = null
+        this._shapeDragMoved = false
+        this._groupDrag = null
         // Locked shapes can be selected but not dragged
         if (!ann.locked) {
             this._dragAnnotation = ann
             this._dragAnnOX = pt.x - ann.x
             this._dragAnnOY = pt.y - ann.y
+            if (multiNow) { this._groupDrag = this._buildGroupDrag(ann.x, ann.y) }
         }
         this.cdr.markForCheck()
     }
+
+    /** Shape mousedown on a multi-selection: narrow to it if no drag follows. */
+    private _shapeClickCollapse: string | null = null
+    private _shapeClickAlt = false
+    private _shapeDragMoved = false
 
     /** Handle clicking a shape during link creation */
     private _handleShapeLinkClick (ann: Annotation): void {
@@ -13970,6 +14654,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     onShapeDblClick (ev: MouseEvent, ann: Annotation): void {
         ev.stopPropagation()
+        if (ann.type === 'line') { return }
         this.editingShapeId = ann.id
         this.editingShapeLabel = ann.label || ann.text || ''
         this.cdr.markForCheck()
@@ -13978,9 +14663,19 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     onShapeRightClick (ev: MouseEvent, ann: Annotation): void {
         ev.preventDefault()
         ev.stopPropagation()
-        this.selectedShapeId = ann.id
+        // Right-click inside a multi-selection keeps it (menu acts on all);
+        // otherwise select just this shape.
+        if (this.selectedShapeIds.has(ann.id) && this.selectedShapeIds.size + this.selectedNodeIds.size > 1) {
+            this.selectedShapeId = null
+        } else {
+            this.selectedShapeId = ann.id
+            this.selectedShapeIds = new Set([ann.id])
+            this.selectedNodeIds.clear()
+            this.selectedLinkIds.clear()
+            this._syncPrimarySelection()
+        }
         this.ctxShapeId = ann.id
-        const pos = this._ctxPos(ev, 180, 250)
+        const pos = this._ctxPos(ev, 180, 320)
         this.ctxShapeX = pos.x
         this.ctxShapeY = pos.y
         this.cdr.markForCheck()
@@ -14022,8 +14717,12 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     /** Return a label color that contrasts with the shape's fill */
     shapeLabelColor (ann: Annotation): string {
+        if (ann.fontColor) { return ann.fontColor }
         const fill = ann.fillColor ?? '#0f2744'
-        const m = fill.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
+        const hex = /^#([0-9a-f]{6})$/i.exec(fill)
+        const m = hex
+            ? [fill, String(parseInt(hex[1].slice(0, 2), 16)), String(parseInt(hex[1].slice(2, 4), 16)), String(parseInt(hex[1].slice(4, 6), 16))]
+            : fill.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
         if (m) {
             const r = +m[1], g = +m[2], b = +m[3]
             // Perceived brightness (ITU-R BT.709)
@@ -14066,11 +14765,18 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     ]
 
     applyShapePreset (preset: { fill: string; stroke: string }): void {
-        if (!this.selectedShapeId) { return }
+        const targets = this._styleTargets()
+        if (!targets.length) { return }
         // Extract opacity from the preset fill rgba and sync the opacity property
         const m = preset.fill.match(/rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([\d.]+)\s*\)/)
         const opacity = m ? parseFloat(m[1]) : 1
-        this.svc.updateAnnotation(this.selectedShapeId, { fillColor: preset.fill, strokeColor: preset.stroke, opacity })
+        this.svc.transaction(() => {
+            for (const t of targets) {
+                this.svc.updateAnnotation(t.id, t.type === 'line'
+                    ? { strokeColor: preset.stroke }
+                    : { fillColor: preset.fill, strokeColor: preset.stroke, opacity })
+            }
+        })
         this.cdr.markForCheck()
     }
 
@@ -14083,7 +14789,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     /** Convert rgba fill to hex for <input type="color"> */
     shapeFillHex (): string {
-        const shape = this.getSelectedShape()
+        const shape = this.panelShape
         const fill = shape?.fillColor ?? '#0f2744'
         // Try to parse rgba/rgb
         const m = fill.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
@@ -14095,33 +14801,190 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     onShapePropChange (prop: string, ev: Event): void {
-        if (!this.selectedShapeId) { return }
+        const targets = this._styleTargets()
+        if (!targets.length) { return }
         const val = (ev.target as HTMLInputElement).value
         const changes: Partial<Annotation> = {}
         switch (prop) {
             case 'label':
                 changes.label = val; changes.text = val; break
-            case 'fillColor': {
-                // Store hex directly — opacity is handled by the separate opacity property
-                changes.fillColor = val
-                break
-            }
+            case 'fillColor':
+                changes.fillColor = val; break
             case 'strokeColor':
                 changes.strokeColor = val; break
             case 'strokeWidth':
-                changes.strokeWidth = Math.max(0, Math.min(10, +val)); break
-            case 'opacity': {
-                changes.opacity = Math.max(0.1, Math.min(1, +val))
-                break
-            }
+                changes.strokeWidth = Math.max(0, Math.min(20, +val)); break
+            case 'opacity':
+                changes.opacity = Math.max(0.1, Math.min(1, +val)); break
             case 'cornerRadius':
                 changes.cornerRadius = Math.max(0, Math.min(40, +val)); break
             case 'rotation':
                 changes.rotation = ((+val % 360) + 360) % 360; break
+            case 'fontSize':
+                changes.fontSize = Math.max(6, Math.min(72, +val || 12)); break
+            case 'fontColor':
+                changes.fontColor = val || undefined; break
         }
-        this.svc.updateAnnotation(this.selectedShapeId, changes)
+        // Text and angle are per shape; style goes to the whole selection.
+        const ids = (prop === 'label' || prop === 'rotation') && this.panelShape
+            ? [this.panelShape.id]
+            : targets.map(t => t.id)
+        this._coalesceEdit(`prop:${ids.join(',')}:${prop}`, 1000)
+        for (const id of ids) { this.svc.updateAnnotation(id, changes) }
         this.cdr.markForCheck()
     }
+
+    // ── Lines (draw.io-style endpoints) ─────────────────────────────────────
+
+    /** Endpoints relative to the shape group's translate(x, y). */
+    lineLocal (ann: Annotation): { x1: number; y1: number; x2: number; y2: number } {
+        const e = lineEndpoints(ann)
+        return { x1: e.x1 - ann.x, y1: e.y1 - ann.y, x2: e.x2 - ann.x, y2: e.y2 - ann.y }
+    }
+
+    /** Filled arrowhead at one end of a line, in local coordinates. */
+    lineArrowD (ann: Annotation, end: 'start' | 'end'): string {
+        const l = this.lineLocal(ann)
+        const [tx, ty, fx, fy] = end === 'end' ? [l.x2, l.y2, l.x1, l.y1] : [l.x1, l.y1, l.x2, l.y2]
+        const len = Math.hypot(tx - fx, ty - fy)
+        if (!len) { return '' }
+        const sw = ann.strokeWidth ?? 2
+        const size = Math.max(8, sw * 4)
+        const ux = (tx - fx) / len
+        const uy = (ty - fy) / len
+        const bx = tx - ux * size
+        const by = ty - uy * size
+        const half = size * 0.45
+        return `M${tx},${ty} L${bx - uy * half},${by + ux * half} L${bx + uy * half},${by - ux * half} Z`
+    }
+
+    /** Where the drawn stroke stops so it doesn't poke through an arrowhead. */
+    lineDrawn (ann: Annotation): { x1: number; y1: number; x2: number; y2: number } {
+        const l = this.lineLocal(ann)
+        const len = Math.hypot(l.x2 - l.x1, l.y2 - l.y1)
+        if (!len) { return l }
+        const inset = Math.max(8, (ann.strokeWidth ?? 2) * 4) * 0.7
+        const ux = (l.x2 - l.x1) / len
+        const uy = (l.y2 - l.y1) / len
+        return {
+            x1: ann.arrowStart ? l.x1 + ux * inset : l.x1,
+            y1: ann.arrowStart ? l.y1 + uy * inset : l.y1,
+            x2: ann.arrowEnd ? l.x2 - ux * inset : l.x2,
+            y2: ann.arrowEnd ? l.y2 - uy * inset : l.y2,
+        }
+    }
+
+    /** SVG dash pattern scaled to the stroke width. */
+    dashArray (ann: Annotation): string | null {
+        const w = Math.max(1, ann.strokeWidth ?? (ann.type === 'line' ? 2 : 1.5))
+        if (ann.strokeDash === 'dashed') { return `${w * 4} ${w * 3}` }
+        if (ann.strokeDash === 'dotted') { return `${w} ${w * 2}` }
+        return null
+    }
+
+    private _lineEndDrag: { id: string; end: 'start' | 'end'; fx: number; fy: number } | null = null
+
+    onLineEndMouseDown (ev: MouseEvent, ann: Annotation, end: 'start' | 'end'): void {
+        if (ev.button !== 0 || ann.locked) { return }
+        ev.stopPropagation()
+        ev.preventDefault()
+        const e = lineEndpoints(ann)
+        this._lineEndDrag = end === 'end'
+            ? { id: ann.id, end, fx: e.x1, fy: e.y1 }
+            : { id: ann.id, end, fx: e.x2, fy: e.y2 }
+    }
+
+    /** Drag one end of a line; the other stays put. Shift = 15° steps. */
+    private _handleLineEndDrag (ev: MouseEvent): boolean {
+        const d = this._lineEndDrag
+        if (!d) { return false }
+        const pt = this.svgPt(ev)
+        const p = ev.shiftKey
+            ? snapLineAngle(d.fx, d.fy, pt.x, pt.y)
+            : { x: this._snap(pt.x), y: this._snap(pt.y) }
+        const box = d.end === 'end'
+            ? lineFromPoints(d.fx, d.fy, p.x, p.y)
+            : lineFromPoints(p.x, p.y, d.fx, d.fy)
+        this.svc.updateAnnotation(d.id, box)
+        this._invalidateLinkCachesForAnnotation(d.id)
+        return true
+    }
+
+    // ── Shape style: panel, copy / paste style ──────────────────────────────
+
+    /** Every shape the properties panel edits (draw.io edits the whole selection). */
+    private _styleTargets (): Annotation[] {
+        const ids = new Set(this.selectedShapeIds)
+        if (this.selectedShapeId) { ids.add(this.selectedShapeId) }
+        return (this.topology.annotations ?? []).filter(a => ids.has(a.id))
+    }
+
+    /** The shape whose values the panel shows (first of the selection). */
+    get panelShape (): Annotation | null {
+        if (this.selectedShapeId) { return this.getSelectedShape() }
+        if (this.selectedNodeIds.size || !this.selectedShapeIds.size) { return null }
+        return this._styleTargets()[0] ?? null
+    }
+
+    get panelShapeCount (): number { return this._styleTargets().length }
+
+    get panelIsLine (): boolean { return this._styleTargets().every(a => a.type === 'line') }
+
+    get panelHasLine (): boolean { return this._styleTargets().some(a => a.type === 'line') }
+
+    /** Set one style field on every selected shape (one undo step per burst). */
+    setShapeStyle (prop: keyof Annotation, value: unknown): void {
+        const targets = this._styleTargets()
+        if (!targets.length) { return }
+        this._coalesceEdit(`style:${String(prop)}:${targets.map(t => t.id).join(',')}`, 1000)
+        for (const t of targets) {
+            this.svc.updateAnnotation(t.id, { [prop]: value === '' ? undefined : value } as Partial<Annotation>)
+        }
+        this.cdr.markForCheck()
+    }
+
+    toggleShapeStyle (prop: 'fontWeight' | 'fontItalic' | 'arrowStart' | 'arrowEnd'): void {
+        const first = this.panelShape
+        if (!first) { return }
+        if (prop === 'fontWeight') {
+            this.setShapeStyle('fontWeight', (first.fontWeight ?? 'bold') === 'bold' ? 'normal' : 'bold')
+        } else {
+            this.setShapeStyle(prop, !first[prop])
+        }
+    }
+
+    private _styleClipboard: Partial<Annotation> | null = null
+
+    /** Ctrl/Cmd+Shift+C — remember the selected shape's style. */
+    copyShapeStyle (): void {
+        const src = this.panelShape ?? this._styleTargets()[0]
+        if (!src) { return }
+        const style: Partial<Annotation> = {}
+        for (const k of STYLE_KEYS) { (style as any)[k] = (src as any)[k] }
+        this._styleClipboard = style
+        this.statusMsg = 'Style copied — select shapes and press Ctrl+Shift+V'
+        this.cdr.markForCheck()
+    }
+
+    /** Ctrl/Cmd+Shift+V — apply the copied style to every selected shape. */
+    pasteShapeStyle (): void {
+        const style = this._styleClipboard
+        const targets = this._styleTargets()
+        if (!style || !targets.length) { return }
+        this.svc.transaction(() => {
+            for (const t of targets) {
+                const changes: Partial<Annotation> = { ...style }
+                // Fill / corners mean nothing on a line; arrows nothing on a box.
+                if (t.type === 'line') { delete changes.fillColor; delete changes.cornerRadius }
+                else { delete changes.arrowStart; delete changes.arrowEnd }
+                this.svc.updateAnnotation(t.id, changes)
+            }
+        })
+        this.statusMsg = `Style pasted to ${targets.length} shape${targets.length === 1 ? '' : 's'}`
+        this.cdr.markForCheck()
+    }
+
+    get hasStyleClipboard (): boolean { return !!this._styleClipboard }
 
     // ── Shape resize ─────────────────────────────────────────────────────────
 
@@ -14137,41 +15000,20 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         this._resizeOrigRect = { x: ann.x, y: ann.y, w: ann.width, h: ann.height }
     }
 
-    /** Called from onMouseMove host listener */
-    /** Transform a global SVG point into unrotated shape-local delta */
-    private _unrotatePoint (pt: { x: number; y: number }, ann: Annotation, origin: { x: number; y: number }): { dx: number; dy: number } {
-        const rot = ann.rotation ?? 0
-        if (!rot) { return { dx: pt.x - origin.x, dy: pt.y - origin.y } }
-        const cx = ann.x + (ann.width ?? 120) / 2
-        const cy = ann.y + (ann.height ?? 80) / 2
-        const rad = -rot * Math.PI / 180
-        // Rotate both points around shape center, then compute delta
-        const cos = Math.cos(rad), sin = Math.sin(rad)
-        const rpx = cos * (pt.x - cx) - sin * (pt.y - cy) + cx
-        const rpy = sin * (pt.x - cx) + cos * (pt.y - cy) + cy
-        const rox = cos * (origin.x - cx) - sin * (origin.y - cy) + cx
-        const roy = sin * (origin.x - cx) + cos * (origin.y - cy) + cy
-        return { dx: rpx - rox, dy: rpy - roy }
-    }
-
     private _handleShapeResize (ev: MouseEvent): boolean {
         if (!this._resizingShape) { return false }
         const pt = this.svgPt(ev)
-        const { dx, dy } = this._unrotatePoint(pt, this._resizingShape, { x: this._resizeOriginX, y: this._resizeOriginY })
+        const ann = this._resizingShape
         const o = this._resizeOrigRect
-        const h = this._resizeHandle
-        const MIN = 40
-
-        let nx = o.x, ny = o.y, nw = o.w, nh = o.h
-
-        // Horizontal
-        if (h.includes('e')) { nw = Math.max(MIN, o.w + dx) }
-        if (h.includes('w')) { nw = Math.max(MIN, o.w - dx); nx = o.x + (o.w - nw) }
-        // Vertical
-        if (h.includes('s')) { nh = Math.max(MIN, o.h + dy) }
-        if (h.includes('n')) { nh = Math.max(MIN, o.h - dy); ny = o.y + (o.h - nh) }
-
-        this.svc.updateAnnotation(this._resizingShape.id, { x: nx, y: ny, width: nw, height: nh })
+        // Rotation-aware: the side opposite the handle stays put on screen.
+        // Shift keeps proportions, Alt resizes about the centre (draw.io).
+        const b = resizeBox(
+            { x: o.x, y: o.y, w: o.w, h: o.h }, ann.rotation ?? 0, this._resizeHandle as ResizeHandle,
+            pt.x - this._resizeOriginX, pt.y - this._resizeOriginY,
+            { keepAspect: ev.shiftKey, fromCenter: ev.altKey, ...minShapeSize(ann.type ?? 'text') },
+        )
+        this.svc.updateAnnotation(ann.id, { x: b.x, y: b.y, width: b.w, height: b.h })
+        this._invalidateLinkCachesForAnnotation(ann.id)
         return true
     }
 
@@ -16627,11 +17469,28 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         return !!(host && (nodeCreds(node).username ?? '').trim())
     }
 
-    get inventoryEntries (): {
-        nodeId: string; nodeLabel: string; osVersion: string; model: string;
-        cpu: string; mem: string; uptime: string; lastPolled: string; pollError: string;
-        hasActiveAlarm: boolean; cpuHigh: boolean; memHigh: boolean;
-    }[] {
+    /**
+     * Rows for the always-visible inventory panel. Memoised on the topology
+     * nodes array and the inventory store (both replaced, never mutated, on
+     * change): the old getter built N fresh objects on every change
+     * detection, and with no trackBy Angular rebuilt every <tr> on every
+     * render — 200 rows per drag frame / mouse move on a 200-device fabric.
+     */
+    private _invEntriesMemo: { nodes: unknown; store: unknown; rows: InventoryEntryRow[] } | null = null
+
+    get inventoryEntries (): InventoryEntryRow[] {
+        const nodes = this.topology.nodes
+        const store = this.invSvc.store
+        const m = this._invEntriesMemo
+        if (m && m.nodes === nodes && m.store === store) { return m.rows }
+        const rows = this._buildInventoryEntries()
+        this._invEntriesMemo = { nodes, store, rows }
+        return rows
+    }
+
+    trackInvEntry (_: number, e: InventoryEntryRow): string { return e.nodeId }
+
+    private _buildInventoryEntries (): InventoryEntryRow[] {
         return this.topology.nodes.map(n => {
             const dv = this.invSvc.getDeviceVersion(n.id)
             const cpuPct = dv?.cpuPercent
@@ -17987,6 +18846,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     alignShapes (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
+        this.svc.transaction(() => this._alignShapes(edge))
+    }
+
+    private _alignShapes (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
         const shapes = this._getSelectedShapes()
         if (shapes.length < 2) { return }
         switch (edge) {
@@ -18028,6 +18891,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     }
 
     distributeShapes (axis: 'horizontal' | 'vertical'): void {
+        this.svc.transaction(() => this._distributeShapes(axis))
+    }
+
+    private _distributeShapes (axis: 'horizontal' | 'vertical'): void {
         const shapes = this._getSelectedShapes()
         if (shapes.length < 3) { return }
         if (axis === 'horizontal') {
