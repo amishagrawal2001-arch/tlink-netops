@@ -4691,6 +4691,12 @@ netops-3d-canvas {
     stroke-dasharray: 6 4;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
+    // Group being edited inside: solid outline + faint tint.
+    &.editing {
+        stroke-width: 1.5;
+        stroke-dasharray: none;
+        fill: rgba(168, 85, 247, 0.05);
+    }
 }
 
 .shape-sel-box {

@@ -2941,6 +2941,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
 
     onBgClick (): void {
         this.closeMenus()
+        if (this.editingGroupId && !this._sweepJustEnded && !this._panMoved) { this.exitGroup() }
         if (this._sweepJustEnded) {
             this._sweepJustEnded = false
             return
@@ -2975,6 +2976,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     onNodeMouseDown (ev: MouseEvent, node: TopologyNode): void {
         if (ev.button !== 0) { return }
         ev.stopPropagation()
+        if (this.editingGroupId && node.groupId !== this.editingGroupId) { this.exitGroup() }
         if (this.pendingLink || this._shapeDragSourceId) { return }   // don't drag while drawing link
         if (this.linkModeActive) {
             // In link mode, mousedown starts a drag-to-connect from this node
@@ -2992,7 +2994,7 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
         this._pendingDrag = null
         // Grabbing an unselected grouped device selects its group first, so
         // the drag moves the whole group (Alt: just this device).
-        if (node.groupId && !ev.altKey && !this._isMultiSelectIntent(ev) && !this.selectedNodeIds.has(node.id)) {
+        if (node.groupId && node.groupId !== this.editingGroupId && !ev.altKey && !this._isMultiSelectIntent(ev) && !this.selectedNodeIds.has(node.id)) {
             this.selectedNodeIds = new Set([node.id])
             this.selectedShapeIds.clear()
             this.selectedShapeId = null
@@ -4917,6 +4919,11 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         if (ev.ctrlKey && ev.shiftKey && ev.key === 'L') {
             ev.preventDefault()
             this.toggleAdminPanel()
+            return
+        }
+        if (this.editingGroupId && ev.key === 'Escape' && !this._isTextInputTarget(ev.target)) {
+            ev.preventDefault()
+            this.exitGroup()
             return
         }
         if (this.showAdminPanel && ev.key === 'Escape') {
@@ -14063,9 +14070,29 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     // ── Groups ───────────────────────────────────────────────────────────────
 
     /** Every device and shape in the same group as `item` (just itself if ungrouped). */
+    /**
+     * draw.io "edit inside a group": while set, clicks and drags inside this
+     * group act on single members instead of the whole group. Entered by
+     * double-clicking a grouped shape; left with Esc or a click on empty canvas.
+     */
+    editingGroupId: string | null = null
+
+    enterGroup (groupId: string): void {
+        this.editingGroupId = groupId
+        this.statusMsg = 'Editing inside a group — click members to select them one by one · Esc to leave'
+        this.cdr.markForCheck()
+    }
+
+    exitGroup (): void {
+        if (!this.editingGroupId) { return }
+        this.editingGroupId = null
+        this.statusMsg = ''
+        this.cdr.markForCheck()
+    }
+
     private _groupMembersOf (item: { id: string; groupId?: string }): { nodeIds: string[]; shapeIds: string[] } {
         const isShape = (this.topology.annotations ?? []).some(a => a.id === item.id)
-        if (!item.groupId) { return isShape ? { nodeIds: [], shapeIds: [item.id] } : { nodeIds: [item.id], shapeIds: [] } }
+        if (!item.groupId || item.groupId === this.editingGroupId) { return isShape ? { nodeIds: [], shapeIds: [item.id] } : { nodeIds: [item.id], shapeIds: [] } }
         return {
             nodeIds: this.topology.nodes.filter(n => n.groupId === item.groupId).map(n => n.id),
             shapeIds: (this.topology.annotations ?? []).filter(a => a.groupId === item.groupId).map(a => a.id),
@@ -14077,6 +14104,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
         const groups = new Set<string>()
         for (const id of this.selectedNodeIds) { const g = this._nodeMap.get(id)?.groupId; if (g) { groups.add(g) } }
         for (const id of this.selectedShapeIds) { const g = this._annotationMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        if (this.editingGroupId) { groups.delete(this.editingGroupId) }
         if (!groups.size) { return }
         for (const n of this.topology.nodes) { if (n.groupId && groups.has(n.groupId)) { this.selectedNodeIds.add(n.id) } }
         for (const a of this.topology.annotations ?? []) { if (a.groupId && groups.has(a.groupId)) { this.selectedShapeIds.add(a.id) } }
@@ -14098,7 +14126,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
             return
         }
         this.svc.groupItems(nodeIds, shapeIds)
-        this.statusMsg = `Grouped ${nodeIds.length + shapeIds.length} items — Ctrl+Shift+G to ungroup`
+        this.statusMsg = `Grouped ${nodeIds.length + shapeIds.length} items — double-click a member to edit inside · Ctrl+Shift+G to ungroup`
         this.cdr.markForCheck()
     }
 
@@ -14106,6 +14134,10 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     ungroupSelection (): void {
         const { nodeIds, shapeIds } = this._selectedItemIds()
         const n = this.svc.ungroupItems(nodeIds, shapeIds)
+        const g = this.editingGroupId
+        if (g && !this.topology.nodes.some(x => x.groupId === g) && !(this.topology.annotations ?? []).some(a => a.groupId === g)) {
+            this.editingGroupId = null
+        }
         this.statusMsg = n ? `Ungrouped ${n} item${n === 1 ? '' : 's'}` : 'Nothing grouped in the selection'
         this.cdr.markForCheck()
     }
@@ -14119,12 +14151,13 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     get selectionCount (): number { return this.selectedNodeIds.size + this.selectedShapeIds.size + (this.selectedShapeId && !this.selectedShapeIds.has(this.selectedShapeId) ? 1 : 0) }
 
     /** Dashed boxes around each selected group (draw.io shows the group bounds). */
-    get selectedGroupBoxes (): Array<{ x: number; y: number; w: number; h: number }> {
+    get selectedGroupBoxes (): Array<{ x: number; y: number; w: number; h: number; editing?: boolean }> {
         const groups = new Set<string>()
         for (const id of this.selectedNodeIds) { const g = this._nodeMap.get(id)?.groupId; if (g) { groups.add(g) } }
         for (const id of this.selectedShapeIds) { const g = this._annotationMap.get(id)?.groupId; if (g) { groups.add(g) } }
+        if (this.editingGroupId) { groups.add(this.editingGroupId) }
         if (!groups.size) { return [] }
-        const out: Array<{ x: number; y: number; w: number; h: number }> = []
+        const out: Array<{ x: number; y: number; w: number; h: number; editing?: boolean }> = []
         for (const g of groups) {
             let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
             for (const n of this.topology.nodes) {
@@ -14138,7 +14171,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
                 x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y)
                 x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h)
             }
-            if (x0 < Infinity) { out.push({ x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16 }) }
+            if (x0 < Infinity) { out.push({ x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16, editing: g === this.editingGroupId }) }
         }
         return out
     }
@@ -14294,7 +14327,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     private _hoverArrowPress: { id: string; dir: string; x: number; y: number } | null = null
 
     showHoverArrows (ann: Annotation): boolean {
-        return this.hoveredShapeId === ann.id && ann.type !== 'line' && !ann.locked && !ann.isZone
+        return this.hoveredShapeId === ann.id && ann.type !== 'line' && !ann.locked
             && !this._dragAnnotation && !this._resizingShape && !this._rotatingShape
             // Keep them while an arrow is pressed, so its click still lands.
             && (!this._shapeDragSourceId || this._hoverArrowPress?.id === ann.id)
@@ -14583,6 +14616,8 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
     onShapeMouseDown (ev: MouseEvent, ann: Annotation): void {
         if (ev.button !== 0) { return }
         ev.stopPropagation()
+        // Clicking anything outside the entered group leaves it (draw.io).
+        if (this.editingGroupId && ann.groupId !== this.editingGroupId) { this.exitGroup() }
 
         // Link mode: use shape as link endpoint (no port picker needed)
         if (this.linkModeActive || this.pendingLink) {
@@ -14715,6 +14750,18 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
 
     onShapeDblClick (ev: MouseEvent, ann: Annotation): void {
         ev.stopPropagation()
+        // First double-click on a grouped shape enters the group (draw.io);
+        // a double-click inside the entered group edits the label as usual.
+        if (ann.groupId && ann.groupId !== this.editingGroupId) {
+            this.enterGroup(ann.groupId)
+            this.selectedShapeId = ann.id
+            this.selectedShapeIds = new Set([ann.id])
+            this.selectedNodeIds.clear()
+            this.selectedLinkIds.clear()
+            this._syncPrimarySelection()
+            this.cdr.markForCheck()
+            return
+        }
         if (ann.type === 'line') { return }
         this.editingShapeId = ann.id
         this.editingShapeLabel = ann.label || ann.text || ''

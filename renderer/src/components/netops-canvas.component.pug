@@ -1929,6 +1929,7 @@
             //- Selected groups (Ctrl+G) — dashed outline around all members
             rect.group-sel-box(
               *ngFor='let b of selectedGroupBoxes',
+              [class.editing]='b.editing',
               [attr.x]='b.x', [attr.y]='b.y',
               [attr.width]='b.w', [attr.height]='b.h',
               rx='6'
