@@ -1368,7 +1368,15 @@ function loadPrefs (): Record<string, any> {
 }
 
 function savePrefs (prefs: Record<string, any>): void {
-    fs.writeFileSync(prefsFilePath(), JSON.stringify(prefs, null, 2), 'utf-8')
+    // The profile folder may not exist yet on a brand-new install (first
+    // pref write happened before anything else created it → ENOENT).
+    // Write to a temp file and rename so a crash mid-write can't leave a
+    // truncated prefs file.
+    const file = prefsFilePath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2), 'utf-8')
+    fs.renameSync(tmp, file)
 }
 
 // ─── Secrets at rest (safeStorage) ────────────────────────────────────────────
