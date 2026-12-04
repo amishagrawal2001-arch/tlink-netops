@@ -303,7 +303,7 @@
           | . Active views are highlighted. VLAN, BGP, and Flows are mutually exclusive. The bar only appears when the topology has nodes.
         p
           strong Auto-Layout
-          |  (Devices menu → Layout) — four layout algorithms:
+          |  (Devices menu → Layout) — five layout algorithms:
         ul
           li
             span.help-tag Hierarchical (tiers)
@@ -314,6 +314,9 @@
           li
             span.help-tag Circular
             |  — Evenly spaced ring. Good for small rings and hub-spoke topologies.
+          li
+            span.help-tag Radial
+            |  — Most-connected device in the centre, neighbours in rings around it. Ideal for hub-spoke or star topologies.
           li
             span.help-tag Grid
             |  — Square grid in row-major order, ignoring links. Useful for inventory-style views.

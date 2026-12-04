@@ -78,4 +78,19 @@ describe('common login', () => {
         expect([own.username, own.source]).toEqual(['alice', 'node'])
         expect([bare.username, bare.source]).toEqual(['admin', 'profile'])
     })
+
+    it('labels where each device\'s login comes from', async () => {
+        const cmp = mapper()
+        const own = { sshUsername: 'alice', sshPassword: 'a' }
+        const bare = {}
+        const sameUser = { sshUsername: 'admin' }
+        const otherUser = { sshUsername: 'root' }
+        expect([own, bare, sameUser, otherUser].map(d => cmp.loginSource(d))).toEqual(['own', 'none', 'none', 'none'])
+        cmp.commonUser = 'admin'; cmp.commonPass = 'secret'
+        await cmp.saveCommonLogin()
+        expect([own, bare, sameUser, otherUser].map(d => cmp.loginSource(d))).toEqual(['own', 'common', 'common', 'mixed'])
+        expect(cmp.loginTitle(otherUser)).toContain('"root" with the common password')
+        cmp.discoveredDevices = [own, bare, otherUser]
+        expect(cmp.loginCounts).toEqual({ own: 1, common: 1, mixed: 1, none: 0 })
+    })
 })

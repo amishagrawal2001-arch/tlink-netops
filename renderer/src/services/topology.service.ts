@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core'
+import { radialLayout } from './layout-helpers'
 import { BehaviorSubject, Observable, Subject } from 'rxjs'
 import {
     Topology, TopologyNode, TopologyLink,
@@ -1982,7 +1983,7 @@ export class TopologyService {
      * Useful after incremental discovery left the canvas crowded, or when
      * nodes have been added/removed and you want a clean reset.
      */
-    relayoutAll (mode: 'hierarchical' | 'grid' | 'circular' | 'force' = 'hierarchical'): { moved: number } {
+    relayoutAll (mode: 'hierarchical' | 'grid' | 'circular' | 'force' | 'radial' = 'hierarchical'): { moved: number } {
         const nodes = [...this.topology.nodes]
         if (!nodes.length) { return { moved: 0 } }
 
@@ -1992,6 +1993,7 @@ export class TopologyService {
         if (mode === 'grid')          { this._layoutGrid(nodes) }
         else if (mode === 'circular') { this._layoutCircular(nodes) }
         else if (mode === 'force')    { this._layoutForce(nodes) }
+        else if (mode === 'radial')   { this._layoutRadial(nodes) }
         else                          { this._layoutHierarchical(nodes) }
 
         // Count actually-moved nodes (some may have stayed put within rounding).
@@ -2002,6 +2004,16 @@ export class TopologyService {
         // Replace nodes array (fresh ref so change-detection fires).
         this._patch({ nodes: [...nodes] })
         return { moved }
+    }
+
+    /** Radial: most-connected node in the centre, BFS rings around it. */
+    private _layoutRadial (nodes: TopologyNode[]): void {
+        const { positions } = radialLayout({ ...this.topology, nodes })
+        const byId = new Map(positions.map(p => [p.id, p]))
+        for (const n of nodes) {
+            const p = byId.get(n.id)
+            if (p) { n.x = p.x; n.y = p.y }
+        }
     }
 
     /** Simple grid layout: sqrt(N) cols, fixed cell size. */

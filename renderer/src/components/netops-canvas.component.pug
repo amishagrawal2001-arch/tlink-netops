@@ -340,6 +340,10 @@
           title='Evenly-spaced ring')
           span.mi-icon ◯
           span.mi-label Circular
+        button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='relayoutTopology("radial"); closeMenus()',
+          title='Most-connected device in the centre, its neighbours in rings around it. Good for hub-and-spoke or star topologies.')
+          span.mi-icon ◎
+          span.mi-label Radial
         button.menu-item(type='button', [disabled]='nodeCount === 0', (click)='relayoutTopology("grid"); closeMenus()',
           title='Square grid layout — ignores topology, places nodes in row-major order')
           span.mi-icon ▦

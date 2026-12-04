@@ -27,6 +27,15 @@ export default async (t) => {
     ok('saving the common login stores a default profile', Array.isArray(prof) && prof.some(p => p.isDefault && p.username === 'admin'), JSON.stringify(prof).slice(0, 200))
     const ph = await ev(`[...document.querySelectorAll('.mapper-inv-table input[type=password]')].map(e => e.placeholder)`)
     ok('empty password cells show the "common" placeholder', ph.length === 5 && ph.every(p => p === 'common'), JSON.stringify(ph))
+    const hint = await ev(`[...document.querySelectorAll('.mapper-common-hint')].map(e => e.textContent).join(' ').replace(/\\s+/g, ' ').trim()`)
+    ok('devices with their own username + the common password are flagged as mixed', /5 mixed/.test(hint), hint)
+    const mixedCells = await ev(`document.querySelectorAll('td.mapper-login-mixed').length`)
+    ok('their login cells are marked', mixedCells === 10, String(mixedCells))
+    if (process.env.E2E_SHOTS) {
+        const { writeFileSync } = await import('node:fs')
+        const r = await t.send('Page.captureScreenshot', { format: 'png' })
+        writeFileSync(`${process.env.E2E_SHOTS}/device-mapper.png`, Buffer.from(r.result.data, 'base64'))
+    }
     await ev(`(() => { const m = ${M}; m.activeTab = 'mapping'; m.cdr.detectChanges() })()`)
     await sleep(100)
     ok('the Mapping tab explains what to do when the canvas has no devices', !!(await ev(`document.querySelector('.mapper-table-wrap .mapper-empty')`)))

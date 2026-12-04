@@ -422,7 +422,7 @@ export class DeviceMapperComponent implements OnInit {
             }]
         await credentialStore.saveProfiles(profiles)
         this.commonUser = username
-        this.commonSavedMsg = `Saved — used for ${this.devicesUsingCommon} device(s) without their own login.`
+        this.commonSavedMsg = 'Saved.'
         this.cdr.markForCheck()
     }
 
@@ -436,6 +436,46 @@ export class DeviceMapperComponent implements OnInit {
         this.commonPass = ''
         this.commonSavedMsg = 'Common login cleared.'
         this.cdr.markForCheck()
+    }
+
+    /**
+     * Where a device's SSH login comes from. Each field falls back on its
+     * own, so a device with only a username uses it with the common password.
+     *   own    — both fields set on the device
+     *   common — neither set; the common login is used
+     *   mixed  — one field from the device, the other from the common login
+     *   none   — something is still missing (no common login to fill it)
+     */
+    loginSource (d: { sshUsername?: string; sshPassword?: string }): 'own' | 'common' | 'mixed' | 'none' {
+        const p = this._commonProfile
+        const ownUser = !!d.sshUsername?.trim()
+        const ownPass = !!d.sshPassword
+        if (ownUser && ownPass) { return 'own' }
+        const user = ownUser || !!p?.username?.trim()
+        const pass = ownPass || !!p?.password
+        if (!user || !pass) { return 'none' }
+        // Same username as the common login, no own password → that's simply the common login.
+        if (ownUser && !ownPass && d.sshUsername!.trim() === p?.username?.trim()) { return 'common' }
+        return ownUser || ownPass ? 'mixed' : 'common'
+    }
+
+    loginTitle (d: { sshUsername?: string; sshPassword?: string }): string {
+        const p = this._commonProfile
+        switch (this.loginSource(d)) {
+            case 'own': return 'Device-specific login'
+            case 'common': return `Uses the common login (${p?.username ?? ''})`
+            case 'mixed': return d.sshUsername
+                ? `Uses its own username "${d.sshUsername}" with the common password`
+                : `Uses the common username "${p?.username ?? ''}" with its own password`
+            default: return this.hasCommonLogin ? 'Incomplete login' : 'No login — set one here or a Common login above'
+        }
+    }
+
+    /** Counts per login source, for the Common login hint. */
+    get loginCounts (): { own: number; common: number; mixed: number; none: number } {
+        const c = { own: 0, common: 0, mixed: 0, none: 0 }
+        for (const d of this.discoveredDevices) { c[this.loginSource(d)]++ }
+        return c
     }
 
     /** Devices without a full per-device login (they fall back to the common one). */

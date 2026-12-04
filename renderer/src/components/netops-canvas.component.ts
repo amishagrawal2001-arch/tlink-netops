@@ -7036,7 +7036,7 @@ pre { font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-al
      *   - force:        spring simulation (Fruchterman-Reingold)
      * Doesn't touch links — only positions.
      */
-    relayoutTopology (mode: 'hierarchical' | 'grid' | 'circular' | 'force' = 'hierarchical'): void {
+    relayoutTopology (mode: 'hierarchical' | 'grid' | 'circular' | 'force' | 'radial' = 'hierarchical'): void {
         const r = this.svc.relayoutAll(mode)
         this.statusMsg = r.moved
             ? `Re-layout (${mode}): moved ${r.moved} node(s)`

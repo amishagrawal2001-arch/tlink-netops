@@ -315,8 +315,12 @@
         button.mapper-btn(type='button', [disabled]='!commonLoginDirty', (click)='saveCommonLogin()') Save
         button.mapper-btn(type='button', *ngIf='hasCommonLogin', (click)='clearCommonLogin()') Clear
         span.mapper-common-hint(*ngIf='commonSavedMsg') {{ commonSavedMsg }}
-        span.mapper-common-hint(*ngIf='!commonSavedMsg && hasCommonLogin && discoveredDevices.length')
-          | Used for {{ devicesUsingCommon }} of {{ discoveredDevices.length }} device(s); the rest use their own login.
+        span.mapper-common-hint(*ngIf='discoveredDevices.length && (hasCommonLogin || loginCounts.none)')
+          ng-container(*ngIf='loginCounts as lc')
+            | {{ lc.own }} own login
+            span(*ngIf='lc.common') · {{ lc.common }} common
+            span.mapper-login-mixed(*ngIf='lc.mixed', title='Their own username with the common password (or the reverse)') · {{ lc.mixed }} mixed
+            span.mapper-login-none(*ngIf='lc.none') · {{ lc.none }} without a login
         span.mapper-common-hint(*ngIf='!commonSavedMsg && !hasCommonLogin')
           | Optional — fills in for devices with no login of their own.
 
@@ -407,19 +411,20 @@
                 [value]='dev.model',
                 (blur)='saveDeviceEdit(dev, "model", $event)'
               )
-            td
+            td([class]='"mapper-login-cell mapper-login-" + loginSource(dev)', [title]='loginTitle(dev)')
               input.mapper-inline-edit(
                 type='text',
                 [value]='dev.sshUsername || ""',
-                [placeholder]='hasCommonLogin ? "common" : ""',
-                [title]='dev.sshUsername ? "Device-specific login" : hasCommonLogin ? "Empty — uses the common login" : "Empty — no login"',
+                [placeholder]='hasCommonLogin ? "common" : "none"',
+                [title]='loginTitle(dev)',
                 (blur)='saveDeviceEdit(dev, "sshUsername", $event)'
               )
-            td
+            td([class]='"mapper-login-cell mapper-login-" + loginSource(dev)', [title]='loginTitle(dev)')
               input.mapper-inline-edit(
                 type='password',
                 [value]='dev.sshPassword || ""',
-                [placeholder]='hasCommonLogin ? "common" : ""',
+                [placeholder]='hasCommonLogin ? "common" : "none"',
+                [title]='loginTitle(dev)',
                 (blur)='saveDeviceEdit(dev, "sshPassword", $event)'
               )
             td

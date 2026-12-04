@@ -718,3 +718,10 @@
 .mapper-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 .mapper-conc-input { width: 64px !important; flex: 0 0 auto !important; }
+
+// Login source cues in the SSH User / SSH Pass cells.
+.mapper-login-mixed { color: #f59e0b; }
+.mapper-login-none { color: #ef4444; }
+td.mapper-login-mixed .mapper-inline-edit::placeholder { color: #f59e0b; opacity: 0.9; }
+td.mapper-login-none .mapper-inline-edit::placeholder { color: #ef4444; opacity: 0.8; }
+td.mapper-login-mixed { box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.6); }
