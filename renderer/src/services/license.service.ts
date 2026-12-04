@@ -1,3 +1,4 @@
+import { appVersion } from './app-version'
 import { Injectable } from '@angular/core'
 
 export type LicenseStatus = 'trial' | 'active' | 'expired' | 'invalid'
@@ -324,7 +325,7 @@ export class LicenseService {
     private _getAppVersion (): string {
         try {
             // Try to get version from Electron
-            return (window as any).electronAPI?.getAppVersion?.() || '1.0.0'
+            return appVersion() || (window as any).electronAPI?.getAppVersion?.() || '1.0.0'
         } catch {
             return '1.0.0'
         }

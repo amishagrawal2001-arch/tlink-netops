@@ -5147,7 +5147,7 @@
           span ⌨
           span Shortcuts
       .help-footer-bottom
-        span.help-footer-version v1.0.0
+        span.help-footer-version(*ngIf='appVersion') v{{ appVersion }}
         span.help-footer-sep ·
         a.help-footer-link(href='javascript:void(0)') Report a Bug
 
@@ -5556,7 +5556,7 @@
           circle(cx='24', cy='24', r='22', fill='url(#splash-grad)', opacity='0.9')
           path(d='M16,24 L24,16 L32,24 L24,32 Z', fill='#fff', opacity='0.9')
       .splash-title Tlink NetOps
-      .splash-version v1.0.0
+      .splash-version(*ngIf='appVersion') v{{ appVersion }}
       .splash-spinner
         .splash-spinner-bar
 

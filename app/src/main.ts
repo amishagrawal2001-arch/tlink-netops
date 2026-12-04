@@ -65,6 +65,25 @@ process.on('unhandledRejection', (reason: any) => {
  * for local testing). Dev mode runs every change detection twice and adds
  * assertions — noticeably slower canvas rendering on large topologies.
  */
+/**
+ * NetOps version. Packaged builds: app.getVersion() (from package.json).
+ * Run from source (`electron app/dist/main.js`) Electron can't find the
+ * app's package.json and reports its OWN version, so read it directly.
+ */
+let _cachedAppVersion: string | null = null
+function _appVersion (): string {
+    if (_cachedAppVersion) { return _cachedAppVersion }
+    let v = app.getVersion()
+    if (!app.isPackaged) {
+        try {
+            const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'))
+            if (typeof pkg.version === 'string') { v = pkg.version }
+        } catch { /* keep app.getVersion() */ }
+    }
+    _cachedAppVersion = v
+    return v
+}
+
 function useAngularProdMode (): boolean {
     return app.isPackaged || process.argv.includes('--prod-mode')
 }
@@ -425,6 +444,7 @@ function createWindow (initialTopologyJson?: string): BrowserWindow {
         ? { t: Buffer.from(initialTopologyJson).toString('base64') }
         : {}
     if (useAngularProdMode()) { query.prod = '1' }
+    query.v = _appVersion()   // shown on the splash / help footer, sent with license checks
 
     win.loadFile(htmlPath, { query })
 
@@ -608,7 +628,7 @@ ipcMain.handle('open-help-window', async (_event) => {
             preload: path.join(__dirname, 'preload.js'),
         },
     })
-    helpWindow.loadFile(htmlPath, { query: { mode: 'help', ...(useAngularProdMode() ? { prod: '1' } : {}) } })
+    helpWindow.loadFile(htmlPath, { query: { mode: 'help', v: _appVersion(), ...(useAngularProdMode() ? { prod: '1' } : {}) } })
     helpWindow.on('resize', () => {
         if (!helpWindow || helpWindow.isDestroyed()) { return }
         const [w, h] = helpWindow.getSize()

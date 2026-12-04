@@ -24,6 +24,7 @@ import { getVendorCommands } from '../services/vendor-command-map'
 import { mergeStaging, renderStagingConfig, buildStagingPushCommands, isSupportedStagingVendor } from '../services/vendor-staging-builder'
 import { validateConfig, ValidationResult, smokeTestForVendor } from '../services/config-validator'
 import { loadDeviceInventory, resolveSshCredentials, InventoryRecord } from '../services/inventory-creds'
+import { appVersion } from '../services/app-version'
 import { deriveDeletesFromConfig, detectMgmtInterfaces } from '../services/delete-heuristic'
 import { parseRouteTable, parseInterfaceCounters, ParsedRouteEntry, ParsedInterfaceCounters } from '../services/vendor-output-parser'
 import { LayoutAlgorithm, forceDirectedLayout, hierarchicalLayout, radialLayout, gridLayout } from '../services/layout-helpers'
@@ -2201,6 +2202,8 @@ export class NetopsCanvasComponent implements OnInit, OnDestroy {
     licenseKeyInput = ''
     licenseActivationError = ''
     showSplashScreen = false
+    /** Real app version (from the main process) for the splash and help footer. */
+    readonly appVersion = appVersion()
 
     private static _splashShown = false
 
