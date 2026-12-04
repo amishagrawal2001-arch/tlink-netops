@@ -34,7 +34,8 @@ export async function connect (port, { delayFile }) {
 
     const ev = async (expr) => {
         const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
-        if (r.result?.exceptionDetails) { throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 500)) }
+        const ex = r.result?.exceptionDetails
+        if (ex) { throw new Error((ex.exception?.description ?? ex.text ?? JSON.stringify(ex)).split('\n').slice(0, 4).join('\n')) }
         return r.result?.result?.value
     }
     const MODS = { alt: 1, ctrl: 2, cmd: 4, shift: 8 }

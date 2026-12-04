@@ -31,6 +31,13 @@ for (const file of files) {
         console.log(`${relative(process.cwd(), file)}: pug: ${e.message.split('\n')[0]}`)
         continue
     }
+    // Pug renders a bare attribute `(#ref)` as `#ref="#ref"`, which Angular
+    // reads as "export the directive named #ref" and fails at runtime with
+    // NG0301 the moment the component opens. Template refs need `#ref=''`.
+    for (const [, name] of html.matchAll(/\s#([\w-]+)="#\1"/g)) {
+        bad++
+        console.log(`${relative(process.cwd(), file)}: template reference #${name} has no value — write #${name}='' (pug turns a bare #${name} into #${name}="#${name}", NG0301 at runtime)`)
+    }
     const { errors } = parseTemplate(html, file, { preserveWhitespaces: false })
     if (errors?.length) {
         bad++

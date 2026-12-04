@@ -17,6 +17,18 @@
       .tt-spacer
       button.tt-btn(
         type='button',
+        [disabled]='!canAddRow',
+        [title]='addRowTitle',
+        (click)='addRow()'
+      ) {{ addRowLabel }}
+      button.tt-btn.tt-btn-danger(
+        type='button',
+        [disabled]='!selectedRows.length',
+        [title]='deleteRowsTitle',
+        (click)='deleteRows()'
+      ) Delete {{ selectedRows.length > 1 ? selectedRows.length + ' rows' : 'row' }}
+      button.tt-btn(
+        type='button',
         [disabled]='!rows.length',
         (click)='showOnCanvas()',
         title='Select the devices (or links) in the selected rows on the canvas'
@@ -25,7 +37,7 @@
       button.tt-close(type='button', (click)='close()', title='Close (Esc)') ✕
 
     .tt-scroller(
-      #scroller,
+      #scroller='',
       tabindex='0',
       (scroll)='onScroll()',
       (keydown)='onGridKey($event)',
@@ -72,7 +84,7 @@
               (blur)='commitEdit()',
               (mousedown)='$event.stopPropagation()'
             )
-            ng-template(#cellText) {{ v.row.cells[col.key] }}
+            ng-template(#cellText='') {{ v.row.cells[col.key] }}
         div([style.height.px]='padBottom')
         .tt-empty(*ngIf='!rows.length') No rows{{ filter ? ' match the filter' : '' }}.
       datalist(*ngFor='let col of columns', [id]='"tt-opts-" + col.key')
@@ -83,7 +95,7 @@
       span.tt-count {{ rows.length }} row{{ rows.length === 1 ? '' : 's' }}
       span.tt-status(*ngIf='status') {{ status }}
       .tt-spacer
-      span.tt-help Enter edit · Del clear · Ctrl+C / Ctrl+V copy & paste · Ctrl+Z undo · Esc close
+      span.tt-help Enter edit · Del clear · Ctrl+Enter add row · Ctrl+Del delete rows · Ctrl+C / Ctrl+V copy & paste · Ctrl+Z undo · Esc close
     .tt-errors(*ngIf='errors.length')
       .tt-error-row(*ngFor='let e of errors.slice(0, 4)') ✕ {{ errorText(e) }}
       .tt-error-row(*ngIf='errors.length > 4') … {{ errors.length - 4 }} more rejected

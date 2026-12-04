@@ -314,6 +314,83 @@ export class TopologyTableComponent implements OnInit, OnDestroy {
         }
     }
 
+    // ── Add / delete rows ───────────────────────────────────────────────────
+
+    /** Rows covered by the current selection. */
+    get selectedRows (): TableRow[] {
+        if (!this.rows.length) { return [] }
+        const s = this.range
+        return this.rows.slice(s.r0, s.r1 + 1)
+    }
+
+    get canAddRow (): boolean {
+        return this.entity === 'nodes' || (this.entity === 'ports' && !!this._targetNodeId())
+    }
+
+    get addRowLabel (): string {
+        return this.entity === 'nodes' ? '+ Device' : this.entity === 'ports' ? '+ Interface' : '+ Link'
+    }
+
+    get addRowTitle (): string {
+        if (this.entity === 'nodes') { return 'Add a device (Ctrl/Cmd+Enter)' }
+        if (this.entity === 'ports') {
+            const n = this.svc.topology.nodes.find(x => x.id === this._targetNodeId())
+            return n ? `Add an interface to ${n.label}, named for its vendor (Ctrl/Cmd+Enter)` : 'Select an interface row (or a device on the canvas) first'
+        }
+        return 'Links need two endpoints — draw them on the canvas or paste cabling'
+    }
+
+    get deleteRowsTitle (): string {
+        const n = this.selectedRows.length
+        const what = this.entity === 'nodes' ? 'device' : this.entity === 'ports' ? 'interface' : 'link'
+        const extra = this.entity === 'links' ? '' : ' and the links on them'
+        return `Delete ${n} ${what}${n === 1 ? '' : 's'}${extra} (Ctrl/Cmd+Delete). Ctrl/Cmd+Z undoes.`
+    }
+
+    /** Interfaces tab: add to the device of the active row, else the only canvas-selected device. */
+    private _targetNodeId (): string | undefined {
+        return this.rows[this.active.r]?.nodeId ?? (this.selectedNodeIds.length === 1 ? this.selectedNodeIds[0] : undefined)
+    }
+
+    addRow (): void {
+        if (this.entity === 'links' || !this.canAddRow) { return }
+        this.commitEdit()
+        const id = this.svc.addTableRow(this.entity, this._targetNodeId())
+        if (!id) { return }
+        // Clear filter/sort only if the new row would be hidden by them.
+        let r = this.rows.findIndex(x => x.id === id)
+        if (r < 0 && (this.filter || this.onlySelected)) {
+            this.filter = ''
+            this.onlySelected = false
+            this.refilter()
+            r = this.rows.findIndex(x => x.id === id)
+        }
+        if (r < 0) { return }
+        const c = Math.max(0, this.columns.findIndex(col => col.editable))
+        this.active = { r, c }
+        this.anchor = { r, c }
+        this.status = this.entity === 'nodes' ? 'Added a device — type its name' : 'Added an interface'
+        this._scrollIntoView(r)
+        this.scroller.nativeElement.focus()
+        this.startEdit()
+        this.cdr.markForCheck()
+    }
+
+    deleteRows (): void {
+        const rows = this.selectedRows
+        if (!rows.length) { return }
+        this.commitEdit()
+        const r = this.svc.deleteTableRows(this.entity, rows.map(x => x.id))
+        if (!r.rows) { return }
+        const what = this.entity === 'nodes' ? 'device' : this.entity === 'ports' ? 'interface' : 'link'
+        this.status = `Deleted ${r.rows} ${what}${r.rows === 1 ? '' : 's'}` +
+            (r.links ? ` and ${r.links} link${r.links === 1 ? '' : 's'}` : '') + ' — Ctrl/Cmd+Z to undo'
+        const top = Math.min(this.range.r0, Math.max(0, this.rows.length - 1))
+        this.active = { r: top, c: this.active.c }
+        this.anchor = { ...this.active }
+        this.cdr.markForCheck()
+    }
+
     clearSelection (): void {
         const s = this.range
         const edits: CellEdit[] = []
@@ -428,8 +505,8 @@ export class TopologyTableComponent implements OnInit, OnDestroy {
             case 'End': ev.preventDefault(); this._move(0, 1, ev.shiftKey, true); return
             case 'PageDown': ev.preventDefault(); this._move(Math.floor(this._viewportH / ROW_H) - 1, 0, ev.shiftKey); return
             case 'PageUp': ev.preventDefault(); this._move(-(Math.floor(this._viewportH / ROW_H) - 1), 0, ev.shiftKey); return
-            case 'Enter': case 'F2': ev.preventDefault(); this.startEdit(); return
-            case 'Delete': case 'Backspace': ev.preventDefault(); this.clearSelection(); return
+            case 'Enter': case 'F2': ev.preventDefault(); if (mod && k === 'Enter') { this.addRow() } else { this.startEdit() } return
+            case 'Delete': case 'Backspace': ev.preventDefault(); if (mod) { this.deleteRows() } else { this.clearSelection() } return
             case 'Escape': ev.preventDefault(); this.close(); return
         }
         if (k.length === 1 && !mod && !ev.altKey) {

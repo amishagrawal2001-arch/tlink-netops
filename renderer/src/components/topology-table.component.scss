@@ -195,3 +195,9 @@
   overflow-y: auto;
 }
 .tt-error-row { padding: 1px 0; }
+
+.tt-btn-danger:not(:disabled) {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.5);
+  &:hover { background: rgba(239, 68, 68, 0.12); }
+}

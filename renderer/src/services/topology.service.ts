@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core'
 import { radialLayout } from './layout-helpers'
+import { generatePort, relabelPortsForVendor } from './port-naming'
 import { BehaviorSubject, Observable, Subject } from 'rxjs'
 import {
     Topology, TopologyNode, TopologyLink,
@@ -166,7 +167,7 @@ export class TopologyService {
                 if (!c) { return n }
                 const next: any = { ...n, ...c }
                 for (const [k, v] of Object.entries(c)) { if (v === undefined) { delete next[k] } }
-                return next as TopologyNode
+                return this._relabelOnVendorChange(n, next as TopologyNode)
             }),
         })
         if (regen) { this._regenerateConfigs() }
@@ -181,9 +182,82 @@ export class TopologyService {
     applyTableEdits (plan: TableEditPlan): void {
         if (!plan.changed) { return }
         this.transaction(() => {
-            this._patch(applyTablePlan(this.topology, plan))
+            const applied = applyTablePlan(this.topology, plan)
+            const before = new Map(this.topology.nodes.map(n => [n.id, n]))
+            const nodes = applied.nodes.map(n => {
+                const prev = before.get(n.id)
+                // Ports edited in the same plan win over automatic renaming.
+                return prev && !plan.ports.has(n.id) ? this._relabelOnVendorChange(prev, n) : n
+            })
+            this._patch({ ...applied, nodes })
             if (plan.nodes.size || plan.ports.size) { this._regenerateConfigs() }
         })
+    }
+
+    /**
+     * Table view: delete whole rows as ONE undo step. Row ids follow the
+     * table model — nodes: node id · ports: `${nodeId}/${portId}` · links:
+     * link id. Deleting a device or a port also deletes the links on it.
+     */
+    deleteTableRows (entity: 'nodes' | 'ports' | 'links', rowIds: string[]): { rows: number; links: number } {
+        const ids = new Set(rowIds)
+        if (!ids.size) { return { rows: 0, links: 0 } }
+        const t = this.topology
+        let rows = 0
+        let nodes = t.nodes
+        let annotations = t.annotations
+        let links = t.links
+        if (entity === 'nodes') {
+            nodes = t.nodes.filter(n => !ids.has(n.id))
+            rows = t.nodes.length - nodes.length
+            links = t.links.filter(l => !ids.has(l.sourceNodeId) && !ids.has(l.targetNodeId))
+            if (annotations?.some(a => a.zoneNodeIds?.some(n => ids.has(n)))) {
+                annotations = annotations.map(a => a.zoneNodeIds?.some(n => ids.has(n))
+                    ? { ...a, zoneNodeIds: a.zoneNodeIds.filter(n => !ids.has(n)) } : a)
+            }
+        } else if (entity === 'ports') {
+            nodes = t.nodes.map(n => {
+                const keep = n.ports.filter(p => !ids.has(`${n.id}/${p.id}`))
+                rows += n.ports.length - keep.length
+                return keep.length === n.ports.length ? n : { ...n, ports: keep }
+            })
+            links = t.links.filter(l => !ids.has(`${l.sourceNodeId}/${l.sourcePortId}`) && !ids.has(`${l.targetNodeId}/${l.targetPortId}`))
+        } else {
+            links = t.links.filter(l => !ids.has(l.id))
+            rows = t.links.length - links.length
+        }
+        const linksGone = t.links.length - links.length - (entity === 'links' ? rows : 0)
+        if (!rows) { return { rows: 0, links: 0 } }
+        this.transaction(() => {
+            this._patch({ nodes, links, annotations })
+            if (entity !== 'links') { this._regenerateConfigs() }
+        })
+        if (entity === 'nodes' && this._selectedNode$.value && ids.has(this._selectedNode$.value)) { this._selectedNode$.next(null) }
+        return { rows, links: linksGone }
+    }
+
+    /**
+     * Table view: add a device to the right of the existing ones, or an
+     * interface to `nodeId` named by its vendor's scheme. One undo step.
+     * Returns the new row id.
+     */
+    addTableRow (entity: 'nodes' | 'ports', nodeId?: string): string | null {
+        const t = this.topology
+        if (entity === 'nodes') {
+            const maxX = t.nodes.reduce((m, n) => Math.max(m, n.x), 0)
+            const minY = t.nodes.length ? Math.min(...t.nodes.map(n => n.y)) : 100
+            return this.addNode('switch', t.nodes.length ? maxX + 180 : 200, minY).id
+        }
+        const node = nodeId ? t.nodes.find(n => n.id === nodeId) : undefined
+        if (!node) { return null }
+        const labels = new Set(node.ports.map(p => p.label))
+        const ids = new Set(node.ports.map(p => p.id))
+        let i = node.ports.length
+        let gen = generatePort(node.vendor, i)
+        while ((labels.has(gen.label) || ids.has(gen.id)) && i < node.ports.length + 512) { gen = generatePort(node.vendor, ++i) }
+        const id = ids.has(gen.id) ? uuid() : gen.id
+        this._patch({ nodes: t.nodes.map(n => n.id === node.id ? { ...n, ports: [...n.ports, { id, label: gen.label, enabled: true }] } : n) })
+        return `${node.id}/${id}`
     }
 
     /** Dry-run: compute mapping without applying changes */
@@ -1371,75 +1445,7 @@ export class TopologyService {
     // ── Vendor-specific port naming ──────────────────────────────────────────
 
     private _generatePort (vendor: string | undefined, portIndex: number, speed?: PortSpeed): { id: string; label: string } {
-        const v = (vendor ?? '').toLowerCase()
-        const p = portIndex
-
-        switch (v) {
-            case 'juniper':
-                return { id: `et${p}`, label: `et-0/0/${p}` }
-            case 'sonic':
-                return { id: `e${p * 4}`, label: `Ethernet${p * 4}` }
-            case 'arista':
-                return { id: `eth${p + 1}`, label: `Ethernet${p + 1}` }
-            case 'cisco': {
-                const cp = this._ciscoPrefix(speed)
-                return { id: `${cp.short}${p}`, label: `${cp.long}0/${p}` }
-            }
-            case 'nokia':
-                return { id: `p1/${p + 1}`, label: `1/1/c${p + 1}` }
-            case 'dell':
-                return { id: `eth${p + 1}`, label: `ethernet1/1/${p + 1}` }
-            case 'hpe':
-                return { id: `p${p + 1}`, label: `${p + 1}` }
-            case 'huawei': {
-                const hp = this._huaweiPrefix(speed)
-                return { id: `${hp.short}${p}`, label: `${hp.long}0/0/${p}` }
-            }
-            case 'mikrotik':
-                return { id: `sfp${p + 1}`, label: `sfp-sfpplus${p + 1}` }
-            case 'extreme':
-                return { id: `p${p + 1}`, label: `${p + 1}` }
-            default:
-                return { id: `e${p}`, label: `e0/${p}` }
-        }
-    }
-
-    private _ciscoPrefix (speed?: PortSpeed): { short: string; long: string } {
-        switch (speed) {
-            case '10M': case '100M': case '1G':
-                return { short: 'gi', long: 'Gi' }
-            case '2.5G': case '5G': case '10G':
-                return { short: 'te', long: 'Te' }
-            case '25G':
-                return { short: 'twe', long: 'Twe' }
-            case '40G':
-                return { short: 'fo', long: 'Fo' }
-            case '50G': case '100G':
-                return { short: 'hu', long: 'Hu' }
-            case '200G': case '400G': case '800G':
-                return { short: 'fh', long: 'FH' }
-            default:
-                return { short: 'gi', long: 'Gi' }
-        }
-    }
-
-    private _huaweiPrefix (speed?: PortSpeed): { short: string; long: string } {
-        switch (speed) {
-            case '10M': case '100M': case '1G':
-                return { short: 'ge', long: 'GE' }
-            case '2.5G': case '5G': case '10G':
-                return { short: '10ge', long: '10GE' }
-            case '25G':
-                return { short: '25ge', long: '25GE' }
-            case '40G':
-                return { short: '40ge', long: '40GE' }
-            case '50G': case '100G':
-                return { short: '100ge', long: '100GE' }
-            case '200G': case '400G': case '800G':
-                return { short: '400ge', long: '400GE' }
-            default:
-                return { short: 'ge', long: 'GE' }
-        }
+        return generatePort(vendor, portIndex, speed)
     }
 
     buildCustomTopology (config: BuilderConfig): void {
@@ -3660,8 +3666,23 @@ export class TopologyService {
 
     private _patchNode (id: string, changes: Partial<TopologyNode>): void {
         this._patch({
-            nodes: this.topology.nodes.map(n => n.id === id ? { ...n, ...changes } : n),
+            nodes: this.topology.nodes.map(n => n.id === id ? this._relabelOnVendorChange(n, { ...n, ...changes }) : n),
         })
+    }
+
+    /**
+     * When a device's vendor changes, rename its generated port names to the
+     * new vendor's scheme (et-0/0/3 → Ethernet4). Real interface names are
+     * left alone, and port ids — what links point at — never change.
+     * Skipped when the same edit sets the ports explicitly.
+     */
+    private _relabelOnVendorChange (prev: TopologyNode, next: TopologyNode): TopologyNode {
+        if (prev.vendor === next.vendor || next.ports !== prev.ports) { return next }
+        // Mapped to real hardware: its port names are the device's own
+        // interfaces (et-0/0/22 looks generated but is real) — never rename.
+        if (prev.mapped || next.mapped) { return next }
+        const r = relabelPortsForVendor(next.ports ?? [], prev.vendor, next.vendor, next.type)
+        return r.renamed ? { ...next, ports: r.ports } : next
     }
 
     /** Undo/redo mid-gesture: close the open transaction so later patches in
